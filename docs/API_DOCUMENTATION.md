@@ -365,7 +365,7 @@ Không cần Authorization header. Endpoint đọc refresh token từ HttpOnly c
 **Cookie:** `refreshToken` cũ được giữ nguyên (không dùng token rotation)
 
 **Lỗi:**
-- `401` — Refresh token không tìm thấy hoặc đã hết hạn
+- `401` — Refresh token không tìm thấy, không hợp lệ hoặc đã hết hạn. Nếu cookie tồn tại nhưng token không hợp lệ/hết hạn, backend xóa cookie; client cần yêu cầu người dùng đăng nhập lại.
 
 **Ví dụ Axios interceptor tự động refresh:**
 
@@ -1230,7 +1230,7 @@ PUT /api/orders/{orderId}/cancel
 
 ---
 
-### 4.8. Reviews (Cần auth)
+### 4.8. Reviews (GET công khai; thao tác cá nhân cần auth)
 
 #### 4.8.1. Tạo đánh giá
 
@@ -1303,7 +1303,7 @@ FE upload ảnh trực tiếp lên Cloudinary trước, sau đó gửi thông ti
 GET /api/reviews/product/{productId}?page=0&size=20&sort=createdAt,desc&rating=5
 ```
 
-Endpoint danh sách review theo sản phẩm hiện hỗ trợ phân trang trực tiếp; không cần thêm hậu tố `/paginated`. Response có cấu trúc ổn định `ApiResponse<PageResponse<ReviewResponse>>`, vì vậy danh sách nằm trong `data.content`.
+Endpoint này **public, không cần Bearer token**. Danh sách review theo sản phẩm hỗ trợ phân trang trực tiếp; không cần thêm hậu tố `/paginated`. Response có cấu trúc ổn định `ApiResponse<PageResponse<ReviewResponse>>`, vì vậy danh sách nằm trong `data.content`.
 
 **Query Parameters:**
 
@@ -1348,6 +1348,8 @@ Endpoint danh sách review theo sản phẩm hiện hỗ trợ phân trang trự
 GET /api/reviews/me
 ```
 
+Endpoint này cần Bearer token và chỉ trả review của user đang đăng nhập.
+
 **Query Parameters:** `page`, `size`, `sort` (mặc định `createdAt,desc`).
 
 **Response (200):** Trả về `ApiResponse<PageResponse<ReviewResponse>>`; danh sách review nằm trong `data.content`.
@@ -1359,6 +1361,8 @@ GET /api/reviews/me
 ```
 GET /api/reviews/{reviewId}
 ```
+
+Endpoint này **public, không cần Bearer token**.
 
 **Response (200):** Trả về `ReviewResponse`.
 

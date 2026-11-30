@@ -5,6 +5,7 @@ import elin.le.giftly.auth.dto.LoginRequest;
 import elin.le.giftly.auth.dto.RegisterRequest;
 import elin.le.giftly.auth.service.AuthenticationService;
 import elin.le.giftly.common.dto.ApiResponse;
+import io.jsonwebtoken.JwtException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -92,7 +93,19 @@ public class AuthController {
             return ResponseEntity.status(401).body(ApiResponse.error("Refresh token not found in cookie"));
         }
 
-        Map<String, Object> result = authenticationService.refreshToken(refreshTokenCookie);
+        Map<String, Object> result;
+        try {
+            result = authenticationService.refreshToken(refreshTokenCookie);
+        } catch (JwtException | IllegalArgumentException ex) {
+            Cookie refreshCookie = new Cookie("refreshToken", null);
+            refreshCookie.setHttpOnly(true);
+            refreshCookie.setSecure(false);
+            refreshCookie.setPath("/");
+            refreshCookie.setMaxAge(0);
+            response.addCookie(refreshCookie);
+            return ResponseEntity.status(401)
+                    .body(ApiResponse.error("Refresh token is invalid or expired. Please log in again."));
+        }
         AuthResponse authResponse = (AuthResponse) result.get("authResponse");
         String refreshToken = (String) result.get("refreshToken");
 

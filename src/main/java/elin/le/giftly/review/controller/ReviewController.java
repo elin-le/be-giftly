@@ -26,7 +26,7 @@ import java.util.UUID;
 @RequestMapping("/api/reviews")
 @RequiredArgsConstructor
 @Validated
-@Tag(name = "Reviews", description = "Product review APIs for customers (create, read, delete own reviews)")
+@Tag(name = "Reviews", description = "Public product review reading and authenticated customer review management")
 public class ReviewController {
 
     private final ReviewService reviewService;
@@ -40,7 +40,7 @@ public class ReviewController {
     }
 
     @GetMapping("/product/{productId}")
-    @Operation(summary = "Get paginated reviews by product", description = "Get paginated reviews for a product with optional rating filter")
+    @Operation(summary = "Get paginated reviews by product", description = "Public endpoint. Get paginated reviews for a product with optional rating filter")
     public ResponseEntity<ApiResponse<PageResponse<ReviewResponse>>> getReviewsByProduct(
             @Parameter(description = "Product ID", required = true)
             @PathVariable UUID productId,
@@ -68,7 +68,7 @@ public class ReviewController {
     }
 
     @GetMapping("/{reviewId}")
-    @Operation(summary = "Get review by ID", description = "Retrieve a specific review by its ID")
+    @Operation(summary = "Get review by ID", description = "Public endpoint. Retrieve a specific review by its ID")
     public ResponseEntity<ApiResponse<ReviewResponse>> getReviewById(
             @Parameter(description = "Review ID", required = true)
             @PathVariable UUID reviewId) {
