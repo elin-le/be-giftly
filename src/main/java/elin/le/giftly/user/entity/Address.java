@@ -30,6 +30,12 @@ public class Address {
     @Column(name = "address_line", nullable = false)
     private String addressLine;
 
+    @Column(name = "province_code", length = 2)
+    private String provinceCode;
+
+    @Column(name = "commune_code", length = 5)
+    private String communeCode;
+
     private String ward;
 
     private String district;

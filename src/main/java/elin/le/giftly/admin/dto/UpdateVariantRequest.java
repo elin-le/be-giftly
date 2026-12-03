@@ -33,5 +33,29 @@ public record UpdateVariantRequest(
     CreateGiftBoxDetailRequest giftBoxDetail,
     CreateVariantPolicyRequest variantPolicy,
 
-    List<VariantImageRequest> images
-) {}
+    List<VariantImageRequest> images,
+
+    @DecimalMin(value = "0.0", message = "Cost price must be greater than or equal to 0")
+    BigDecimal costPrice
+) {
+    public UpdateVariantRequest(
+            UUID id,
+            String sku,
+            BigDecimal price,
+            Integer stockQuantity,
+            Double length,
+            Double width,
+            Double height,
+            String dimensionUnit,
+            Double weight,
+            String weightUnit,
+            VariantStatus status,
+            List<UUID> optionValueIds,
+            CreateGiftBoxDetailRequest giftBoxDetail,
+            CreateVariantPolicyRequest variantPolicy,
+            List<VariantImageRequest> images
+    ) {
+        this(id, sku, price, stockQuantity, length, width, height, dimensionUnit, weight, weightUnit,
+                status, optionValueIds, giftBoxDetail, variantPolicy, images, null);
+    }
+}

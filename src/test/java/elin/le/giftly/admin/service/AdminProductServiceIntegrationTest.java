@@ -84,7 +84,8 @@ class AdminProductServiceIntegrationTest {
                 null,
                 null,
                 null,
-                null
+                null,
+                new BigDecimal("28000")
         );
 
         CreateVariantRequest variant2 = new CreateVariantRequest(
@@ -142,6 +143,7 @@ class AdminProductServiceIntegrationTest {
                 .findFirst()
                 .orElseThrow(() -> new AssertionError("Variant SKU-001 should exist"));
         assertEquals(0, new BigDecimal("50000").compareTo(sku001.getPrice()));
+        assertEquals(0, new BigDecimal("28000").compareTo(sku001.getCostPrice()));
         assertEquals(100, sku001.getStockQuantity());
 
         var sku002 = variants.stream()

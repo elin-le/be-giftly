@@ -59,9 +59,9 @@ public class OrderService {
     private final GiftBoxPurchaseValidator giftBoxPurchaseValidator;
     private final UserRepository userRepository;
     private final AddressRepository addressRepository;
+    private final DeliveryFeeService deliveryFeeService;
 
     private static final int DEFAULT_PAGE_SIZE = 20;
-    private static final BigDecimal SHIPPING_FEE = BigDecimal.valueOf(30000);
 
     @Transactional
     public OrderResponse createOrder(CreateOrderRequest request) {
@@ -86,6 +86,7 @@ public class OrderService {
 
         // Validate stock and build order items
         List<OrderItem> orderItems = new ArrayList<>();
+        List<ProductVariantPolicy> policies = new ArrayList<>();
         Map<UUID, Long> stockRequirements = new HashMap<>();
         BigDecimal subtotal = BigDecimal.ZERO;
         BigDecimal maxAdvancePercent = BigDecimal.ZERO;
@@ -108,6 +109,7 @@ public class OrderService {
             subtotal = subtotal.add(itemSubtotal);
 
             ProductVariantPolicy policy = productVariantPolicyRepository.findByVariantId(variant.getId());
+            policies.add(policy);
             BigDecimal itemAdvancePercent = BigDecimal.ZERO;
             boolean itemHasNoReturn = false;
             if (policy != null && policy.getAdvancePaymentPercent() != null) {
@@ -121,6 +123,7 @@ public class OrderService {
                     .itemNameSnapshot(variant.getProduct().getName())
                     .skuSnapshot(variant.getSku())
                     .unitPrice(variant.getPrice())
+                    .unitCostSnapshot(variant.getCostPrice())
                     .quantity(cartItem.getQuantity())
                     .subtotal(itemSubtotal)
                     .returnPolicySnapshot(itemHasNoReturn ? ReturnPolicy.NO_RETURN : ReturnPolicy.RETURNABLE)
@@ -130,7 +133,10 @@ public class OrderService {
             orderItems.add(orderItem);
         }
 
-        Order order = createOrderRecord(userId, address, subtotal, maxAdvancePercent, orderItems, stockRequirements);
+        BigDecimal shippingFee = deliveryFeeService.calculateShippingFee(address, policies);
+        Order order = createOrderRecord(
+                userId, address, subtotal, shippingFee, maxAdvancePercent,
+                orderItems, stockRequirements, request.visitorId());
 
         cartItemRepository.deleteAllByCartId(cart.getId());
 
@@ -149,10 +155,12 @@ public class OrderService {
         BigDecimal maxAdvancePercent = BigDecimal.ZERO;
         boolean itemHasNoReturn = false;
         List<OrderItemComponent> components = new ArrayList<>();
+        List<ProductVariantPolicy> policies = new ArrayList<>();
 
         for (GiftBoxPurchaseValidator.ValidatedItem validatedItem : giftBox.items()) {
             ProductVariant variant = validatedItem.variant();
             ProductVariantPolicy policy = productVariantPolicyRepository.findByVariantId(variant.getId());
+            policies.add(policy);
             if (policy != null) {
                 if (policy.getAdvancePaymentPercent() != null) {
                     maxAdvancePercent = max(maxAdvancePercent, policy.getAdvancePaymentPercent());
@@ -170,6 +178,7 @@ public class OrderService {
                     .skuSnapshot(variant.getSku())
                     .quantity(configItem.getQuantity())
                     .unitPrice(validatedItem.unitPrice())
+                    .unitCostSnapshot(variant.getCostPrice())
                     .isComplimentary(validatedItem.unitPrice().compareTo(BigDecimal.ZERO) == 0)
                     .messageText(configItem.getMessageText())
                     .messageRenderingMethod(configItem.getMessageRenderingMethod())
@@ -198,14 +207,20 @@ public class OrderService {
                 .components(components)
                 .build();
         components.forEach(component -> component.setOrderItem(orderItem));
+        BigDecimal shippingFee = deliveryFeeService.calculateShippingFee(address, policies);
 
-        return toOrderResponse(createOrderRecord(
+        Order order = createOrderRecord(
                 userId,
                 address,
                 subtotal,
+                shippingFee,
                 maxAdvancePercent,
                 List.of(orderItem),
-                giftBox.stockRequirements()));
+                giftBox.stockRequirements(),
+                request.visitorId());
+        giftBox.config().setPurchasedAt(LocalDateTime.now());
+
+        return toOrderResponse(order);
     }
 
     private Address getUserAddress(UUID addressId, UUID userId) {
@@ -221,9 +236,11 @@ public class OrderService {
             UUID userId,
             Address address,
             BigDecimal subtotal,
+            BigDecimal shippingFee,
             BigDecimal maxAdvancePercent,
             List<OrderItem> orderItems,
-            Map<UUID, Long> stockRequirements
+            Map<UUID, Long> stockRequirements,
+            UUID visitorId
     ) {
         BigDecimal requiredAdvance = subtotal.multiply(maxAdvancePercent).divide(BigDecimal.valueOf(100));
         Order order = Order.builder()
@@ -231,11 +248,12 @@ public class OrderService {
                 .address(address)
                 .orderNumber(generateOrderNumber())
                 .subtotal(subtotal)
-                .shippingFee(SHIPPING_FEE)
-                .totalAmount(subtotal.add(SHIPPING_FEE))
+                .shippingFee(shippingFee)
+                .totalAmount(subtotal.add(shippingFee))
                 .requiredAdvanceAmount(requiredAdvance)
                 .status(OrderStatus.PENDING_CONFIRMATION)
                 .orderedAt(LocalDateTime.now())
+                .visitorId(visitorId)
                 .items(orderItems)
                 .build();
         for (OrderItem item : orderItems) {
@@ -379,7 +397,11 @@ public class OrderService {
                 order.getAddress().getAddressLine(),
                 order.getAddress().getWard(),
                 order.getAddress().getDistrict(),
-                order.getAddress().getCity()
+                order.getAddress().getCity(),
+                order.getAddress().getProvinceCode(),
+                order.getAddress().getCity(),
+                order.getAddress().getCommuneCode(),
+                order.getAddress().getWard()
         );
 
         return new OrderResponse(

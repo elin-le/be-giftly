@@ -16,8 +16,23 @@ public record CreateAddressRequest(
 
         String district,
 
-        @NotBlank(message = "City is required")
         String city,
 
-        Boolean isDefault
-) {}
+        Boolean isDefault,
+
+        String provinceCode,
+
+        String communeCode
+) {
+    public CreateAddressRequest(
+            String recipientName,
+            String phone,
+            String addressLine,
+            String ward,
+            String district,
+            String city,
+            Boolean isDefault
+    ) {
+        this(recipientName, phone, addressLine, ward, district, city, isDefault, null, null);
+    }
+}

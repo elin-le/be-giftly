@@ -1,5 +1,7 @@
 package elin.le.giftly.giftbox.service;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import elin.le.giftly.common.enums.CustomComponentType;
 import elin.le.giftly.common.enums.ProductStatus;
 import elin.le.giftly.common.enums.ProductType;
@@ -15,6 +17,7 @@ import elin.le.giftly.giftbox.entity.GiftBoxConfig;
 import elin.le.giftly.giftbox.entity.GiftBoxConfigItem;
 import elin.le.giftly.giftbox.repository.GiftBoxConfigItemRepository;
 import elin.le.giftly.giftbox.repository.GiftBoxConfigRepository;
+import elin.le.giftly.product.entity.GiftBoxVariantDetail;
 import elin.le.giftly.product.entity.Product;
 import elin.le.giftly.product.entity.ProductImage;
 import elin.le.giftly.product.entity.ProductVariant;
@@ -41,7 +44,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -124,6 +129,62 @@ class GiftBoxServiceComponentTest {
     }
 
     @Test
+    void returnsBackendCapacityEstimateUsingContentQuantityAndExcludingAccessories() {
+        ProductVariant box = variant(boxVariantId, ProductType.READY_MADE_GIFT_BOX,
+                CustomComponentType.BOX, "Gift box", "BOX-01", "20.00", true);
+        box.setGiftBoxVariantDetail(GiftBoxVariantDetail.builder()
+                .innerLength(0.2)
+                .innerWidth(0.1)
+                .innerHeight(0.1)
+                .dimensionUnit("m")
+                .build());
+        ProductVariant ribbon = variant(ribbonVariantId, ProductType.PACKAGING_ACCESSORY,
+                CustomComponentType.RIBBON, "Silk ribbon", "RIBBON-01", "5.00", true);
+        ProductVariant content = variant(contentVariantId, ProductType.REGULAR,
+                null, "Teddy bear", "TEDDY-01", "50.00", false);
+        content.setLength(50.0);
+        content.setWidth(50.0);
+        content.setHeight(40.0);
+        content.setDimensionUnit("mm");
+
+        GiftBoxResponse response = giftBoxService.createGiftBox(new CreateGiftBoxRequest(
+                boxVariantId,
+                List.of(new GiftBoxItemRequest(contentVariantId, 2)),
+                List.of(new GiftBoxComponentRequest(ribbonVariantId))));
+
+        JsonNode estimate = new ObjectMapper().valueToTree(response).path("capacityEstimate");
+
+        assertFalse(estimate.isMissingNode());
+        assertEquals(0, new BigDecimal("200.00").compareTo(estimate.path("occupiedVolumeCm3").decimalValue()));
+        assertEquals(0, new BigDecimal("2000.00").compareTo(estimate.path("capacityVolumeCm3").decimalValue()));
+        assertEquals(0, new BigDecimal("10.00").compareTo(estimate.path("fillPercentage").decimalValue()));
+        assertTrue(estimate.path("complete").booleanValue());
+    }
+
+    @Test
+    void marksCapacityEstimateIncompleteWhenContentDimensionsAreMissing() {
+        ProductVariant box = variant(boxVariantId, ProductType.READY_MADE_GIFT_BOX,
+                CustomComponentType.BOX, "Gift box", "BOX-01", "20.00", false);
+        box.setGiftBoxVariantDetail(GiftBoxVariantDetail.builder()
+                .innerLength(20.0)
+                .innerWidth(10.0)
+                .innerHeight(10.0)
+                .dimensionUnit("cm")
+                .build());
+        variant(contentVariantId, ProductType.REGULAR, null, "Teddy bear", "TEDDY-01", "50.00", false);
+
+        GiftBoxResponse response = giftBoxService.createGiftBox(new CreateGiftBoxRequest(
+                boxVariantId, List.of(new GiftBoxItemRequest(contentVariantId, 1)), List.of()));
+
+        JsonNode estimate = new ObjectMapper().valueToTree(response).path("capacityEstimate");
+
+        assertFalse(estimate.path("complete").booleanValue());
+        assertTrue(estimate.path("occupiedVolumeCm3").isNull());
+        assertTrue(estimate.path("fillPercentage").isNull());
+        assertEquals(0, new BigDecimal("2000.00").compareTo(estimate.path("capacityVolumeCm3").decimalValue()));
+    }
+
+    @Test
     void rejectsTwoSelectionsForTheSameComponentType() {
         variant(boxVariantId, ProductType.READY_MADE_GIFT_BOX,
                 CustomComponentType.BOX, "Gift box", "BOX-01", "20.00", false);
@@ -164,6 +225,42 @@ class GiftBoxServiceComponentTest {
         assertThrows(BadRequestException.class, () -> giftBoxService.removeGiftBoxItem(configId, itemId));
 
         verify(giftBoxConfigItemRepository, never()).delete(boxItem);
+    }
+
+    @Test
+    void removesAContentItemByItsGiftBoxItemId() {
+        UUID itemId = UUID.randomUUID();
+        ProductVariant box = variant(boxVariantId, ProductType.READY_MADE_GIFT_BOX,
+                CustomComponentType.BOX, "Gift box", "BOX-01", "20.00", false);
+        ProductVariant content = variant(contentVariantId, ProductType.REGULAR,
+                null, "Teddy bear", "TEDDY-01", "50.00", false);
+        GiftBoxConfig config = GiftBoxConfig.builder().id(configId).userId(userId).build();
+        GiftBoxConfigItem boxItem = configItem(config, box.getId(), CustomComponentType.BOX, 1);
+        GiftBoxConfigItem contentItem = configItem(config, content.getId(), null, 1);
+        contentItem.setId(itemId);
+        config.getItems().addAll(List.of(boxItem, contentItem));
+        savedItems.addAll(List.of(boxItem, contentItem));
+        when(giftBoxConfigRepository.findById(configId)).thenReturn(Optional.of(config));
+        when(giftBoxConfigItemRepository.findById(itemId)).thenReturn(Optional.of(contentItem));
+        doAnswer(invocation -> {
+            savedItems.remove(contentItem);
+            return null;
+        }).when(giftBoxConfigItemRepository).delete(contentItem);
+
+        GiftBoxResponse response = giftBoxService.removeGiftBoxItem(configId, itemId);
+
+        assertEquals(0, response.items().size());
+        assertEquals("BOX-01", response.boxProduct().sku());
+        verify(giftBoxConfigItemRepository).delete(contentItem);
+    }
+
+    @Test
+    void listsOnlyUnpurchasedGiftBoxDrafts() {
+        when(giftBoxConfigRepository.findByUserIdAndPurchasedAtIsNull(userId)).thenReturn(List.of());
+
+        assertEquals(List.of(), giftBoxService.getMyGiftBoxes());
+
+        verify(giftBoxConfigRepository).findByUserIdAndPurchasedAtIsNull(userId);
     }
 
     @Test

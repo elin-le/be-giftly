@@ -43,7 +43,7 @@ class AdminGiftBoxRequestServiceTest {
         when(userRepository.findById(customerId)).thenReturn(Optional.of(
                 User.builder().id(customerId).email("customer@example.test").build()));
         when(giftBoxService.getGiftBoxResponseForAdmin(requestId)).thenReturn(
-                new GiftBoxResponse(requestId, null, java.util.List.of(), java.util.List.of(), null));
+                new GiftBoxResponse(requestId, null, java.util.List.of(), java.util.List.of(), null, null));
         when(configRepository.save(any(GiftBoxConfig.class))).thenAnswer(invocation -> invocation.getArgument(0));
     }
 

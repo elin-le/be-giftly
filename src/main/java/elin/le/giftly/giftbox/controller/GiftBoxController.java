@@ -32,7 +32,7 @@ public class GiftBoxController {
     private final OrderService orderService;
 
     @PostMapping("/{giftBoxId}/purchase")
-    @Operation(summary = "Purchase custom gift box", description = "Create an order directly from a saved custom gift box, independently of the shopping cart")
+    @Operation(summary = "Purchase custom gift box", description = "Create an order directly from a saved draft; the draft is then consumed and cannot be purchased again")
     public ResponseEntity<ApiResponse<OrderResponse>> purchaseGiftBox(
             @Parameter(description = "Saved custom gift box ID", required = true)
             @PathVariable UUID giftBoxId,
@@ -61,14 +61,14 @@ public class GiftBoxController {
     }
 
     @GetMapping
-    @Operation(summary = "Get my gift boxes", description = "Retrieve all gift boxes created by the current user")
+    @Operation(summary = "Get my gift boxes", description = "Retrieve unpurchased gift box drafts created by the current user")
     public ResponseEntity<ApiResponse<List<GiftBoxResponse>>> getMyGiftBoxes() {
         List<GiftBoxResponse> giftBoxes = giftBoxService.getMyGiftBoxes();
         return ResponseEntity.ok(ApiResponse.success("Gift boxes retrieved successfully", giftBoxes));
     }
 
     @GetMapping("/{id}")
-    @Operation(summary = "Get gift box by ID", description = "Retrieve details of a specific gift box")
+    @Operation(summary = "Get gift box by ID", description = "Retrieve a specific unpurchased gift box draft")
     public ResponseEntity<ApiResponse<GiftBoxResponse>> getGiftBoxById(
             @Parameter(description = "Gift box ID", required = true)
             @PathVariable UUID id) {
@@ -77,7 +77,7 @@ public class GiftBoxController {
     }
 
     @DeleteMapping("/{id}")
-    @Operation(summary = "Delete gift box", description = "Delete a gift box created by the current user")
+    @Operation(summary = "Delete gift box", description = "Delete an unpurchased gift box draft created by the current user")
     public ResponseEntity<ApiResponse<Void>> deleteGiftBox(
             @Parameter(description = "Gift box ID to delete", required = true)
             @PathVariable UUID id) {

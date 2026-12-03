@@ -52,6 +52,9 @@ public class OrderItemComponent {
     @Column(name = "unit_price", precision = 19, scale = 2)
     private BigDecimal unitPrice;
 
+    @Column(name = "unit_cost_snapshot", precision = 19, scale = 2)
+    private BigDecimal unitCostSnapshot;
+
     @Column(name = "is_complimentary")
     private Boolean isComplimentary;
 

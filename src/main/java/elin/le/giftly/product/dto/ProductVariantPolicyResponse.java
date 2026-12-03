@@ -9,6 +9,7 @@ public record ProductVariantPolicyResponse(
         UUID id,
         UUID variantId,
         Boolean isPerishable,
+        Boolean isBulky,
         Integer shelfLifeHours,
         ReturnPolicy returnPolicy,
         BigDecimal advancePaymentPercent

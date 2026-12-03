@@ -153,6 +153,14 @@ class GiftBoxPurchaseValidatorTest {
         assertThrows(BadRequestException.class, () -> validator.validate(configId, userId, 1));
     }
 
+    @Test
+    void rejectsPurchasingAConfigurationThatWasAlreadyPurchased() {
+        config.setPurchasedAt(java.time.LocalDateTime.now());
+        setItems(validItemsWithCard());
+
+        assertThrows(BadRequestException.class, () -> validator.validate(configId, userId, 1));
+    }
+
     private List<GiftBoxConfigItem> validItemsWithCard() {
         return List.of(
                 item(boxId, 1, CustomComponentType.BOX),

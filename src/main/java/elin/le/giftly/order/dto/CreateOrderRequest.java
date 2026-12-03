@@ -6,5 +6,10 @@ import java.util.UUID;
 
 public record CreateOrderRequest(
         @NotNull(message = "Address ID is required")
-        UUID addressId
-) {}
+        UUID addressId,
+        UUID visitorId
+) {
+    public CreateOrderRequest(UUID addressId) {
+        this(addressId, null);
+    }
+}

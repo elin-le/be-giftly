@@ -117,6 +117,7 @@ public class AdminProductService {
                     .product(product)
                     .sku(variantReq.sku())
                     .price(variantReq.price())
+                    .costPrice(variantReq.costPrice())
                     .stockQuantity(variantReq.stockQuantity())
                     .length(variantReq.length())
                     .width(variantReq.width())
@@ -162,6 +163,7 @@ public class AdminProductService {
                     ProductVariantPolicy policy = ProductVariantPolicy.builder()
                         .variant(variant)
                         .isPerishable(policyReq.isPerishable())
+                        .isBulky(policyReq.isBulky() != null && policyReq.isBulky())
                         .shelfLifeHours(policyReq.shelfLifeHours())
                         .returnPolicy(policyReq.returnPolicy())
                         .advancePaymentPercent(policyReq.advancePaymentPercent())
@@ -275,6 +277,7 @@ public class AdminProductService {
                         .product(product)
                         .sku(variantReq.sku())
                         .price(variantReq.price())
+                        .costPrice(variantReq.costPrice())
                         .stockQuantity(variantReq.stockQuantity())
                         .length(variantReq.length())
                         .width(variantReq.width())
@@ -320,6 +323,7 @@ public class AdminProductService {
                         ProductVariantPolicy policy = ProductVariantPolicy.builder()
                             .variant(variant)
                             .isPerishable(policyReq.isPerishable())
+                            .isBulky(policyReq.isBulky() != null && policyReq.isBulky())
                             .shelfLifeHours(policyReq.shelfLifeHours())
                             .returnPolicy(policyReq.returnPolicy())
                             .advancePaymentPercent(policyReq.advancePaymentPercent())
@@ -358,6 +362,9 @@ public class AdminProductService {
                     }
                     if (variantReq.price() != null) {
                         variant.setPrice(variantReq.price());
+                    }
+                    if (variantReq.costPrice() != null) {
+                        variant.setCostPrice(variantReq.costPrice());
                     }
                     if (variantReq.stockQuantity() != null) {
                         variant.setStockQuantity(variantReq.stockQuantity());
@@ -430,6 +437,7 @@ public class AdminProductService {
                             variant.setVariantPolicy(policy);
                         }
                         if (policyReq.isPerishable() != null) policy.setIsPerishable(policyReq.isPerishable());
+                        if (policyReq.isBulky() != null) policy.setIsBulky(policyReq.isBulky());
                         if (policyReq.shelfLifeHours() != null) policy.setShelfLifeHours(policyReq.shelfLifeHours());
                         if (policyReq.returnPolicy() != null) policy.setReturnPolicy(policyReq.returnPolicy());
                         if (policyReq.advancePaymentPercent() != null) policy.setAdvancePaymentPercent(policyReq.advancePaymentPercent());
@@ -513,6 +521,7 @@ public class AdminProductService {
 
         if (request.sku() != null) variant.setSku(request.sku());
         if (request.price() != null) variant.setPrice(request.price());
+        if (request.costPrice() != null) variant.setCostPrice(request.costPrice());
         if (request.stockQuantity() != null) variant.setStockQuantity(request.stockQuantity());
         if (request.length() != null) variant.setLength(request.length());
         if (request.width() != null) variant.setWidth(request.width());
@@ -585,6 +594,7 @@ public class AdminProductService {
                 variant.setVariantPolicy(policy);
             }
             if (policyReq.isPerishable() != null) policy.setIsPerishable(policyReq.isPerishable());
+            if (policyReq.isBulky() != null) policy.setIsBulky(policyReq.isBulky());
             if (policyReq.shelfLifeHours() != null) policy.setShelfLifeHours(policyReq.shelfLifeHours());
             if (policyReq.returnPolicy() != null) policy.setReturnPolicy(policyReq.returnPolicy());
             if (policyReq.advancePaymentPercent() != null) policy.setAdvancePaymentPercent(policyReq.advancePaymentPercent());

@@ -129,6 +129,7 @@ public class SecurityConfig {
                 .requestMatchers("/api/products/**").permitAll()
                 .requestMatchers("/api/categories/**").permitAll()
                 .requestMatchers("/api/bundles/**").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/locations/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/reviews/me").authenticated()
                 .requestMatchers(HttpMethod.GET, "/api/reviews/product/**", "/api/reviews/*").permitAll()
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")

@@ -81,7 +81,23 @@ Bảng trung gian cho quan hệ N:N giữa user và role.
 | `ward` | VARCHAR | NULL | Phường/Xã |
 | `district` | VARCHAR | NULL | Quận/Huyện |
 | `city` | VARCHAR | NULL | Thành phố/Tỉnh |
+| `province_code` | VARCHAR(2) | NULL | Mã tỉnh/thành hiện hành; V26, không FK để giữ địa chỉ legacy |
+| `commune_code` | VARCHAR(5) | NULL | Mã xã/phường/đặc khu hiện hành; V26, không FK để giữ địa chỉ legacy |
 | `is_default` | BOOLEAN | NULL | Đánh dấu địa chỉ mặc định |
+
+Mã hành chính được kiểm tra với danh mục khi tạo/cập nhật qua API; hai mã phải được gửi cùng nhau. Địa chỉ cũ không tự động backfill vì tên/cấu trúc hành chính trước sáp nhập không xác định duy nhất được đơn vị mới.
+
+#### Danh mục hành chính hiện hành
+
+Migration V26 tạo các bảng tham chiếu:
+
+| Table | Columns chính | Ý nghĩa |
+|---|---|---|
+| `administrative_data_metadata` | `id`, `data_version`, `data_through` | Version/mốc cập nhật bộ nguồn |
+| `administrative_province` | `code`, `name`, `full_name`, `unit_type` | 34 tỉnh/thành |
+| `administrative_commune` | `code`, `province_code`, `name`, `unit_type`, `postal_code` | Xã/phường/đặc khu; FK nội bộ tới tỉnh/thành |
+
+JSON nguồn được đóng gói trong `src/main/resources/administrative-data/`; ApplicationRunner nạp lại danh mục trong transaction khi version hoặc số dòng thay đổi. Thay đổi này không xóa/sửa địa chỉ khách hàng. Nguồn: HuyChuong, Vietnam Administrative Units, CC BY 4.0; dữ liệu gốc hiện tại đến 20/09/2026. Chi tiết attribution/cập nhật xem `docs/ADMINISTRATIVE_DATA.md`.
 
 ---
 
@@ -118,6 +134,23 @@ Sản phẩm trong catalog. Có thể là sản phẩm thường, hộp quà, gi
 | `status` | VARCHAR (enum) | **NOT NULL** | `AVAILABLE`, `OUT_OF_STOCK`, `DISCONTINUED` |
 
 Giá, tồn kho và ảnh có thể khác nhau theo `product_variant`; ảnh cũng có thể gắn trực tiếp với product. Các vật phẩm custom vẫn là product/variant bình thường và tái sử dụng dữ liệu catalog này.
+Migration V25 thêm `product_variant.cost_price NUMERIC(19,2)` nullable để admin khai báo giá vốn; không có backfill vì hệ thống không lưu cost lịch sử trước migration.
+
+#### `product_variant_policy`
+
+Chính sách vận chuyển/đổi trả áp dụng cho một variant. Migration V26 thêm cờ cồng kềnh; cờ này mặc định `FALSE` và không tự suy ra theo tên sản phẩm.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| `id` | UUID | **PK**, `GenerationType.UUID` | Policy identifier |
+| `product_variant_id` | UUID | **NOT NULL**, **UNIQUE**, FK → `product_variant(id)` | Variant áp dụng |
+| `is_perishable` | BOOLEAN | NULL | Hàng dễ hỏng |
+| `is_bulky` | BOOLEAN | **NOT NULL**, `DEFAULT FALSE` (V26) | Hàng cồng kềnh/khó vận chuyển; có thể làm phí ship thành 50.000 VND |
+| `shelf_life_hours` | INTEGER | NULL | Thời hạn sử dụng |
+| `return_policy` | VARCHAR (enum) | NULL | `RETURNABLE` hoặc `NO_RETURN` |
+| `advance_payment_percent` | NUMERIC(5,2) | NULL | Phần trăm đặt cọc |
+
+Phí và vùng giao hàng được tính ở backend khi checkout: cồng kềnh, dễ hỏng hoặc `NO_RETURN` làm phí thành 50.000 VND (mặc định 35.000 VND); hàng dễ hỏng/`NO_RETURN` chỉ giao tới mã tỉnh/thành `79`. Xem contract API và ngoại lệ địa chỉ legacy trong `docs/API_DOCUMENTATION.md`.
 
 **Quan hệ:**
 - `product` (1) → (N) `product_image` — `CascadeType.ALL`, `orphanRemoval=true`
@@ -150,9 +183,12 @@ Cấu hình hộp quà tùy chỉnh do người dùng tạo và mua độc lập
 | `id` | UUID | **PK**, `GenerationType.UUID` | Unique config identifier |
 | `user_id` | UUID | **NOT NULL**, FK → `user(id)` | Người tạo config |
 | `created_at` | TIMESTAMP | **NOT NULL**, auto-generated (`@CreationTimestamp`), updatable=false | Thời gian tạo |
+| `purchased_at` | TIMESTAMP | NULL | Thời điểm draft được mua thành công; V27 |
 
-Các trường `updated_at`, `review_status`, `review_note`, `capacity_ratio` được dùng cho kiểm duyệt và đánh giá cấu hình. Admin có thể quản lý yêu cầu qua `/api/admin/gift-box-requests`; xóa bị chặn nếu cấu hình đã được dùng trong order item.
+Các trường `updated_at`, `review_status`, `review_note`, `capacity_ratio` được dùng cho kiểm duyệt và đánh giá cấu hình. Admin có thể quản lý yêu cầu qua `/api/admin/gift-box-requests`; xóa bị chặn nếu cấu hình đã được dùng trong order item. Sau khi mua thành công, `purchased_at` đánh dấu cấu hình không còn là draft active; cấu hình và các dòng item vẫn được giữ để bảo toàn khóa tham chiếu và lịch sử, trong khi order lưu snapshot thành phần riêng.
 `box_product_id` là cột legacy không còn được ứng dụng sử dụng; V23 cho phép cột này nhận `NULL` vì hộp được lưu bằng variant trong `gift_box_config_item`.
+
+Index `idx_gift_box_config_active_user` (V27) phục vụ lấy draft chưa mua theo user.
 
 **Quan hệ:**
 - `gift_box_config` (1) → (N) `gift_box_config_item` — `CascadeType.ALL`, `orphanRemoval=true`
@@ -225,6 +261,7 @@ Mục trong giỏ hàng — chỉ đại diện một product variant thường;
 | `total_amount` | NUMERIC(19,2) | **NOT NULL** | Tổng thanh toán = subtotal + shipping_fee |
 | `status` | VARCHAR (enum) | **NOT NULL** | Xem phần [Order Status](#order-status-orderstatus) |
 | `ordered_at` | TIMESTAMP | **NOT NULL** | Thời gian đặt hàng |
+| `visitor_id` | UUID | NULL | Visitor ẩn danh do FE gửi, dùng ghép view với order trong conversion analytics (V25) |
 
 **Quan hệ:**
 - `order` (1) → (N) `order_item` — `CascadeType.ALL`, `orphanRemoval=true`
@@ -246,6 +283,7 @@ Mục trong đơn hàng — snapshot tại thời điểm đặt hàng (tên, gi
 | `sku_snapshot` | VARCHAR(255) | NULL | SKU tại thời điểm đặt hàng |
 | `item_name` | VARCHAR | NULL, legacy | Tên cũ; nullable từ migration V16 |
 | `unit_price` | NUMERIC(19,2) | **NOT NULL** | Giá đơn vị tại thời điểm đặt |
+| `unit_cost_snapshot` | NUMERIC(19,2) | NULL | Giá vốn một đơn vị snapshot khi tạo order; NULL nghĩa là chưa đủ dữ liệu gross profit (V25) |
 | `quantity` | INTEGER | **NOT NULL** | Số lượng |
 | `subtotal` | NUMERIC(19,2) | **NOT NULL** | Tổng = unit_price × quantity |
 
@@ -269,6 +307,7 @@ Các thành phần chi tiết của một gift box order item (hộp, giấy gó
 | `variant_snapshot` | JSON | NULL | Snapshot thuộc tính variant |
 | `quantity` | INTEGER | NULL | Số lượng thành phần cho mỗi hộp |
 | `unit_price` | NUMERIC(19,2) | NULL | Giá thành phần tại thời điểm đặt |
+| `unit_cost_snapshot` | NUMERIC(19,2) | NULL | Giá vốn thành phần snapshot khi tạo order (V25) |
 | `is_complimentary` | BOOLEAN | NULL | Thành phần có được miễn phí không |
 | `message_text`, `message_rendering_method` | VARCHAR | NULL | Nội dung và cách in lời nhắn trên thiệp |
 | `is_perishable_snapshot`, `shelf_life_hours_snapshot` | BOOLEAN / INTEGER | NULL | Snapshot hạn sử dụng |
@@ -339,6 +378,26 @@ Hình ảnh đính kèm review.
 | `created_at` | TIMESTAMP | **NOT NULL**, auto-generated (`@CreationTimestamp`), updatable=false | Thời gian tạo |
 
 Migration V20 gộp giá trị URL cũ còn thiếu sang `secure_url`, sau đó loại bỏ cột trùng `image_url`.
+
+---
+
+### 8. Product analytics
+
+#### `product_view_event`
+
+Ghi nhận visitor ẩn danh đã xem product; tối đa một record cho mỗi product/visitor/ngày. `visitor_id` do FE tạo và phải được gửi lại khi đặt hàng nếu muốn attribution.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| `id` | UUID | **PK** | Event identifier |
+| `product_id` | UUID | **NOT NULL**, FK → `product(id)` | Product được xem |
+| `visitor_id` | UUID | **NOT NULL** | Visitor pseudonymous do client cung cấp, không phải user ID |
+| `viewed_on` | DATE | **NOT NULL** | Ngày xem, dùng distinct-view deduplication |
+| `viewed_at` | TIMESTAMP | **NOT NULL** | Thời điểm ghi nhận |
+
+Unique key `(product_id, visitor_id, viewed_on)` chống đếm lặp trong ngày. Conversion yêu cầu cùng visitor có paid order chứa product được xem sau thời điểm view. Migration V25 tạo bảng và index theo product/date.
+
+**Analytics assumptions:** Gross profit chỉ được trả khi mọi dòng hàng có unit cost snapshot; revenue category/product chỉ phân bổ order item mua trực tiếp (chưa phân bổ giá hộp custom tới components). Turnover/sell-through lấy tồn hiện tại và lượng bán, giả định không có nhập/xuất kho khác; đây là ước tính vì chưa có inventory ledger.
 
 ---
 
@@ -471,5 +530,6 @@ gift_box_config (1) ──── (N) order_item (hộp custom được đặt đ
 | 15 | `payment` | `Payment` | `id` (UUID) | `order_id` | — |
 | 16 | `review` | `Review` | `id` (UUID) | `user_id`, `product_id`, `order_item_id` | `order_item_id` |
 | 17 | `review_image` | `ReviewImage` | `id` (UUID) | `review_id` | — |
+| 18 | `product_view_event` | `ProductViewEvent` | `id` (UUID) | `product_id` | `(product_id, visitor_id, viewed_on)` |
 
-**Tổng cộng: 17 bảng, tất cả dùng UUID làm primary key.**
+`product_view_event` là bảng analytics được thêm trong V25; các order/item mới cũng lưu visitor attribution và snapshot giá vốn. Giá vốn lịch sử không được backfill vì không có dữ liệu gốc đáng tin cậy.

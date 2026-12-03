@@ -1,6 +1,7 @@
 package elin.le.giftly.payment.repository;
 
 import elin.le.giftly.common.enums.PaymentStatus;
+import elin.le.giftly.common.enums.PaymentMethod;
 import elin.le.giftly.payment.entity.Payment;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -54,10 +55,45 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
             @Param("from") LocalDateTime from,
             @Param("to") LocalDateTime to);
 
+    @Query("""
+            SELECT p.paymentMethod AS paymentMethod, COALESCE(SUM(p.amount), 0) AS revenue,
+                   COUNT(p.id) AS paymentCount, COUNT(DISTINCT p.order.id) AS paidOrderCount
+            FROM Payment p
+            WHERE p.paymentStatus = elin.le.giftly.common.enums.PaymentStatus.PAID
+              AND p.paidAt >= :from AND p.paidAt < :to
+            GROUP BY p.paymentMethod
+            """)
+    List<RevenueByPaymentMethodProjection> findPaidRevenueByPaymentMethodBetween(
+            @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to);
+
+    @Query("""
+            SELECT purchaseOrder.userId AS userId, purchaseOrder.id AS orderId, MAX(p.paidAt) AS paidAt,
+                   purchaseOrder.totalAmount AS orderTotal
+            FROM Payment p JOIN p.order purchaseOrder
+            WHERE p.paymentStatus = elin.le.giftly.common.enums.PaymentStatus.PAID
+            GROUP BY purchaseOrder.userId, purchaseOrder.id, purchaseOrder.totalAmount
+            """)
+    List<PaidOrderCustomerProjection> findPaidCustomerOrderHistory();
+
     interface DailyRevenueProjection {
         LocalDate getRevenueDate();
         BigDecimal getRevenue();
         long getPaymentCount();
         long getPaidOrderCount();
+    }
+
+    interface RevenueByPaymentMethodProjection {
+        PaymentMethod getPaymentMethod();
+        BigDecimal getRevenue();
+        long getPaymentCount();
+        long getPaidOrderCount();
+    }
+
+    interface PaidOrderCustomerProjection {
+        UUID getUserId();
+        UUID getOrderId();
+        LocalDateTime getPaidAt();
+        BigDecimal getOrderTotal();
     }
 }

@@ -64,7 +64,7 @@ Giftly follows a **layered architecture** with clear separation of concerns. Eac
 | Module | Package | Responsibility |
 |--------|---------|----------------|
 | **Auth** | `auth/` | User authentication, registration, JWT token management |
-| **User** | `user/` | User profile management, address management |
+| **User** | `user/` | User profile and address CRUD; public province/commune directory lookup |
 | **Product** | `product/` | Product catalog browsing, category listing |
 | **Cart** | `cart/` | Shopping cart operations (add, update, remove, clear) |
 | **Order** | `order/` | Order creation, history, cancellation |
@@ -82,7 +82,7 @@ Giftly follows a **layered architecture** with clear separation of concerns. Eac
 | **Admin Orders** | `admin/` | Order management, status updates |
 | **Admin Users** | `admin/` | User management, role assignment |
 | **Admin Reviews** | `admin/` | Review moderation (approve/reject/delete) |
-| **Admin Analytics** | `admin/` | Paid revenue, average order value and daily revenue metrics |
+| **Admin Analytics** | `admin/` | Period comparisons, revenue splits, product performance, inventory estimates, customer retention and RFM |
 
 ### Infrastructure Modules
 
@@ -120,6 +120,7 @@ Client → Request with Bearer token → JwtAuthenticationFilter
 Client → POST /api/orders → OrderController → OrderService
                                               → Validate cart items
                                               → Check stock availability
+                                              → Validate delivery area and calculate fee
                                               → Create Order entity
                                               → Create OrderItem entities
                                               → Create Payment entity
@@ -128,6 +129,19 @@ Client → POST /api/orders → OrderController → OrderService
 ```
 
 This flow checks out regular product variants from the cart. Custom gift boxes are not cart items.
+
+### 3.1. Address directory and delivery rules
+
+```text
+FE → GET /api/locations/provinces → GET /api/locations/provinces/{code}/communes
+FE → POST/PUT /api/addresses { provinceCode, communeCode, ... }
+   → AddressService validates the province/commune pair against the local directory and stores the names on the address
+POST /api/orders or custom-box purchase
+   → DeliveryFeeService checks perishable/non-returnable delivery area and calculates the fee server-side
+   → Shipping fee: 50,000 VND if any item is bulky/perishable/non-returnable; otherwise 35,000 VND
+```
+
+The directory is bundled from HuyChuong's CC BY 4.0 administrative dataset and loaded after Flyway. Province code `79` currently represents the full post-merger Ho Chi Minh City boundary, not a separately mapped former inner-city delivery polygon. Clients do not submit `shippingFee`; checkout returns the calculated `shippingFee` and `totalAmount` in `OrderResponse`.
 
 ### 4. Custom Gift Box Draft Flow
 
@@ -141,7 +155,7 @@ Client → PUT /api/gift-boxes/{id} { boxVariantId, components, items }
 Client → GET /api/gift-boxes or GET /api/gift-boxes/{id} after reload/login
 ```
 
-Drafts are persisted per user in the database and survive logout; they are removed only by the explicit delete endpoint. Purchase-only minimum-content rules are checked at purchase time, while availability and physical constraints are checked when saving.
+Drafts are persisted per user in the database and survive logout. Active draft listing excludes configurations with `purchased_at`; those configurations are retained for order references and history, but cannot be edited or purchased again. Unpurchased drafts are removed only by the explicit delete endpoint. Purchase-only minimum-content rules are checked at purchase time, while availability and physical constraints are checked when saving.
 
 ### 5. Custom Gift Box Purchase Flow
 
@@ -149,12 +163,14 @@ Drafts are persisted per user in the database and survive logout; they are remov
 Client → POST /api/gift-boxes/{giftBoxId}/purchase { addressId, quantity }
        → GiftBoxController → OrderService
                             → Verify configuration ownership and purchase constraints
+                           → Validate delivery area and calculate fee
                             → Reserve box and component stock
                             → Create order and component snapshots
+                           → Mark config purchased in the same transaction
        ← OrderResponse
 ```
 
-This authenticated flow creates an order directly from a saved custom gift box without modifying the cart. Cancelling the order restores stock for the box and its components.
+This authenticated flow creates an order directly from a saved custom gift box without modifying the cart. On successful order creation, the draft disappears from the customer's active list; its configuration remains linked to the order, and cancelling the order restores stock for the box and its components but does not reopen the consumed draft.
 
 ### 6. Review Image Flow
 
@@ -166,6 +182,16 @@ Client → POST /api/reviews { images: [{ secureUrl, publicId }] }
 ```
 
 The backend does not receive image files or upload review images; it stores the Cloudinary metadata supplied by the client.
+
+### 7. Analytics data flow
+
+```text
+FE → POST /api/products/{id}/views { visitorId } (public, deduplicated per product/visitor/day)
+FE → POST order/purchase { visitorId } → Order.visitorId + cost snapshots
+ADMIN → GET /api/admin/analytics/** → paid payments, order snapshots, product stock and view events
+```
+
+Cost snapshots make gross profit reproducible after variant costs change. Conversion is attributable only when the FE reuses its anonymous visitor ID; inventory turnover and sell-through are estimates because stock movements are not historized.
 
 ## Security Architecture
 
@@ -196,6 +222,7 @@ Request → CSRF disabled → CORS enabled → Stateless session
 | Path | Access |
 |------|--------|
 | `/api/auth/**` | Public (no auth required) |
+| `GET /api/locations/**` | Public |
 | `/api/products/**` | Public |
 | `/api/categories/**` | Public |
 | `/api/admin/**` | ADMIN role required |
@@ -227,6 +254,9 @@ Flyway manages schema versioning:
 | `V1__init_schema.sql` | Initial schema (14 tables, indexes, default roles) |
 | `V2__enable_pg_trgm.sql` | PostgreSQL trigram extension for fuzzy search |
 | `V3__add_review_constraint.sql` | Unique constraint on review.order_item_id |
+| `V25__add_analytics_data.sql` | Variant cost price, order cost/visitor snapshots and anonymous product view events |
+| `V26__add_administrative_directory_and_delivery_flags.sql` | Post-merger province/commune directory, address codes, and bulky-delivery policy |
+| `V27__track_purchased_custom_gift_boxes.sql` | Marks purchased custom-box drafts and indexes active drafts per user |
 
 ## Design Patterns
 

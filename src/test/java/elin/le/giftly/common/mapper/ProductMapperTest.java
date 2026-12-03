@@ -5,10 +5,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import elin.le.giftly.common.enums.ProductStatus;
 import elin.le.giftly.common.enums.ProductType;
 import elin.le.giftly.common.enums.CustomComponentType;
+import elin.le.giftly.common.enums.ReturnPolicy;
 import elin.le.giftly.common.enums.VariantStatus;
 import elin.le.giftly.product.entity.Category;
 import elin.le.giftly.product.entity.Product;
 import elin.le.giftly.product.entity.ProductVariant;
+import elin.le.giftly.product.entity.ProductVariantPolicy;
 import org.junit.jupiter.api.Test;
 import org.mapstruct.factory.Mappers;
 
@@ -52,6 +54,11 @@ class ProductMapperTest {
                 .weight(2.5)
                 .weightUnit("kg")
                 .status(VariantStatus.AVAILABLE)
+                .variantPolicy(ProductVariantPolicy.builder()
+                        .isPerishable(true)
+                        .isBulky(true)
+                        .returnPolicy(ReturnPolicy.NO_RETURN)
+                        .build())
                 .optionValues(new ArrayList<>())
                 .images(new ArrayList<>())
                 .build();
@@ -71,5 +78,8 @@ class ProductMapperTest {
         assertEquals("cm", variantResponse.path("dimensionUnit").asText());
         assertEquals(2.5, variantResponse.path("weight").asDouble());
         assertEquals("kg", variantResponse.path("weightUnit").asText());
+        assertEquals(true, variantResponse.path("isPerishable").asBoolean());
+        assertEquals(true, variantResponse.path("isBulky").asBoolean());
+        assertEquals("NO_RETURN", variantResponse.path("returnPolicy").asText());
     }
 }

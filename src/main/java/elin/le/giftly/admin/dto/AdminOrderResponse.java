@@ -29,7 +29,11 @@ public record AdminOrderResponse(
             String addressLine,
             String ward,
             String district,
-            String city
+            String city,
+            String provinceCode,
+            String provinceName,
+            String communeCode,
+            String communeName
     ) {}
 
     public record AdminOrderItemResponse(

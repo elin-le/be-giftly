@@ -1,7 +1,13 @@
 package elin.le.giftly.admin.controller;
 
 import elin.le.giftly.admin.dto.AdminAnalyticsSummaryResponse;
+import elin.le.giftly.admin.dto.AdminCustomerAnalyticsResponse;
 import elin.le.giftly.admin.dto.AdminDailyRevenueResponse;
+import elin.le.giftly.admin.dto.AdminProductPerformanceResponse;
+import elin.le.giftly.admin.dto.AdminRevenueByCategoryResponse;
+import elin.le.giftly.admin.dto.AdminRevenueByPaymentMethodResponse;
+import elin.le.giftly.admin.dto.AdminRevenueComparisonResponse;
+import elin.le.giftly.admin.dto.AdminRfmCustomerResponse;
 import elin.le.giftly.admin.service.AdminAnalyticsService;
 import elin.le.giftly.common.dto.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -43,5 +49,55 @@ public class AdminAnalyticsController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
         return ResponseEntity.ok(ApiResponse.success(adminAnalyticsService.getDailyRevenue(from, to)));
+    }
+
+    @GetMapping("/revenue/comparison")
+    @Operation(summary = "Compare revenue with the previous matching period")
+    public ResponseEntity<ApiResponse<AdminRevenueComparisonResponse>> getRevenueComparison(
+            @RequestParam(defaultValue = "MONTH") String period) {
+        return ResponseEntity.ok(ApiResponse.success(adminAnalyticsService.getRevenueComparison(period)));
+    }
+
+    @GetMapping("/revenue/by-category")
+    @Operation(summary = "Get paid product revenue grouped by category")
+    public ResponseEntity<ApiResponse<List<AdminRevenueByCategoryResponse>>> getRevenueByCategory(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        return ResponseEntity.ok(ApiResponse.success(adminAnalyticsService.getRevenueByCategory(from, to)));
+    }
+
+    @GetMapping("/revenue/by-payment-method")
+    @Operation(summary = "Get paid revenue grouped by payment method")
+    public ResponseEntity<ApiResponse<List<AdminRevenueByPaymentMethodResponse>>> getRevenueByPaymentMethod(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        return ResponseEntity.ok(ApiResponse.success(adminAnalyticsService.getRevenueByPaymentMethod(from, to)));
+    }
+
+    @GetMapping("/products/performance")
+    @Operation(summary = "Get product sales, conversion, inventory and performance matrix")
+    public ResponseEntity<ApiResponse<AdminProductPerformanceResponse>> getProductPerformance(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) String sortBy,
+            @RequestParam(defaultValue = "20") int limit) {
+        return ResponseEntity.ok(ApiResponse.success(
+                adminAnalyticsService.getProductPerformance(from, to, sortBy, limit)));
+    }
+
+    @GetMapping("/customers/summary")
+    @Operation(summary = "Get customer new/returning, retention and lifetime metrics")
+    public ResponseEntity<ApiResponse<AdminCustomerAnalyticsResponse>> getCustomerAnalytics(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        return ResponseEntity.ok(ApiResponse.success(adminAnalyticsService.getCustomerAnalytics(from, to)));
+    }
+
+    @GetMapping("/customers/rfm")
+    @Operation(summary = "Get customer RFM scores and segments")
+    public ResponseEntity<ApiResponse<List<AdminRfmCustomerResponse>>> getRfmCustomers(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate asOf,
+            @RequestParam(defaultValue = "100") int limit) {
+        return ResponseEntity.ok(ApiResponse.success(adminAnalyticsService.getRfmCustomers(asOf, limit)));
     }
 }

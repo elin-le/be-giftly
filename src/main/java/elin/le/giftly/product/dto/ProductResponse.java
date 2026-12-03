@@ -1,5 +1,7 @@
 package elin.le.giftly.product.dto;
 
+import elin.le.giftly.common.enums.ReturnPolicy;
+
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
@@ -58,6 +60,9 @@ public record ProductResponse(
             Double weight,
             String weightUnit,
             String status,
+            Boolean isPerishable,
+            Boolean isBulky,
+            ReturnPolicy returnPolicy,
             List<ImageResponse> images,
             List<OptionValueInfo> optionValues
     ) {

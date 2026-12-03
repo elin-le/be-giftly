@@ -47,6 +47,9 @@ public class GiftBoxConfig {
     @Column(name = "review_note", columnDefinition = "TEXT")
     private String reviewNote;
 
+    @Column(name = "purchased_at")
+    private LocalDateTime purchasedAt;
+
     @Column(name = "capacity_ratio", precision = 5, scale = 2)
     private BigDecimal capacityRatio;
 

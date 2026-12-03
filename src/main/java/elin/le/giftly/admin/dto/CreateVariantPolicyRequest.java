@@ -6,7 +6,17 @@ import java.math.BigDecimal;
 
 public record CreateVariantPolicyRequest(
     Boolean isPerishable,
+    Boolean isBulky,
     Integer shelfLifeHours,
     ReturnPolicy returnPolicy,
     BigDecimal advancePaymentPercent
-) {}
+) {
+    public CreateVariantPolicyRequest(
+            Boolean isPerishable,
+            Integer shelfLifeHours,
+            ReturnPolicy returnPolicy,
+            BigDecimal advancePaymentPercent
+    ) {
+        this(isPerishable, false, shelfLifeHours, returnPolicy, advancePaymentPercent);
+    }
+}
