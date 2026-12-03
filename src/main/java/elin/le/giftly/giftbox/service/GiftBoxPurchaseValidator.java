@@ -54,6 +54,9 @@ public class GiftBoxPurchaseValidator {
         if (!config.getUserId().equals(userId)) {
             throw new BadRequestException("You do not have access to this gift box");
         }
+        if (config.getPurchasedAt() != null) {
+            throw new BadRequestException("This custom gift box has already been purchased");
+        }
 
         List<GiftBoxConfigItem> configItems = giftBoxConfigItemRepository.findByConfigId(configId);
         List<ValidatedItem> items = new ArrayList<>();

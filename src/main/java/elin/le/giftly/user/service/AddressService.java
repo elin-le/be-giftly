@@ -24,10 +24,14 @@ public class AddressService {
 
     private final AddressRepository addressRepository;
     private final UserRepository userRepository;
+    private final AdministrativeLocationService administrativeLocationService;
 
     @Transactional
     public AddressResponse createAddress(CreateAddressRequest request) {
         UUID userId = getCurrentUserId();
+        AddressLocation location = resolveLocation(
+                request.provinceCode(), request.communeCode(),
+                request.ward(), request.district(), request.city());
 
         // If setting as default, unset other defaults
         if (Boolean.TRUE.equals(request.isDefault())) {
@@ -43,9 +47,11 @@ public class AddressService {
                 .recipientName(request.recipientName())
                 .phone(request.phone())
                 .addressLine(request.addressLine())
-                .ward(request.ward())
-                .district(request.district())
-                .city(request.city())
+                .provinceCode(location.provinceCode())
+                .communeCode(location.communeCode())
+                .ward(location.ward())
+                .district(location.district())
+                .city(location.city())
                 .isDefault(request.isDefault() != null ? request.isDefault() : false)
                 .build();
 
@@ -64,12 +70,18 @@ public class AddressService {
             throw new BadRequestException("Address does not belong to you");
         }
 
+        AddressLocation location = resolveLocation(
+                request.provinceCode(), request.communeCode(),
+                request.ward(), request.district(), request.city());
+
         address.setRecipientName(request.recipientName());
         address.setPhone(request.phone());
         address.setAddressLine(request.addressLine());
-        address.setWard(request.ward());
-        address.setDistrict(request.district());
-        address.setCity(request.city());
+        address.setProvinceCode(location.provinceCode());
+        address.setCommuneCode(location.communeCode());
+        address.setWard(location.ward());
+        address.setDistrict(location.district());
+        address.setCity(location.city());
 
         address = addressRepository.save(address);
         return toAddressResponse(address);
@@ -144,9 +156,44 @@ public class AddressService {
                 address.getWard(),
                 address.getDistrict(),
                 address.getCity(),
-                address.getIsDefault()
+                address.getIsDefault(),
+                address.getProvinceCode(),
+                address.getCity(),
+                address.getCommuneCode(),
+                address.getWard()
         );
     }
+
+    private AddressLocation resolveLocation(
+            String provinceCode,
+            String communeCode,
+            String ward,
+            String district,
+            String city
+    ) {
+        if (provinceCode == null && communeCode == null) {
+            if (city == null || city.isBlank()) {
+                throw new BadRequestException("Province and commune codes are required");
+            }
+            return new AddressLocation(null, null, ward, district, city);
+        }
+        if (provinceCode == null || communeCode == null) {
+            throw new BadRequestException("Both provinceCode and communeCode are required");
+        }
+        AdministrativeLocationService.ProvinceDetails province =
+                administrativeLocationService.requireProvince(provinceCode);
+        AdministrativeLocationService.CommuneDetails commune =
+                administrativeLocationService.requireCommune(provinceCode, communeCode);
+        return new AddressLocation(province.code(), commune.code(), commune.name(), null, province.name());
+    }
+
+    private record AddressLocation(
+            String provinceCode,
+            String communeCode,
+            String ward,
+            String district,
+            String city
+    ) {}
 
     private UUID getCurrentUserId() {
         String email = SecurityContextHolder.getContext().getAuthentication().getName();

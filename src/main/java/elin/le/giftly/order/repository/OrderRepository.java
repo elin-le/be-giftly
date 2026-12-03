@@ -46,6 +46,19 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
             @Param("to") LocalDateTime to);
 
     @Query("""
+            SELECT COALESCE(SUM(o.subtotal), 0) FROM Order o
+            WHERE EXISTS (
+                SELECT p.id FROM Payment p
+                WHERE p.order.id = o.id
+                  AND p.paymentStatus = elin.le.giftly.common.enums.PaymentStatus.PAID
+                  AND p.paidAt >= :from AND p.paidAt < :to
+            )
+            """)
+    BigDecimal sumPaidOrderSubtotalsBetween(
+            @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to);
+
+    @Query("""
             SELECT COALESCE(SUM(o.totalAmount), 0) FROM Order o
             WHERE EXISTS (
                 SELECT p.id FROM Payment p

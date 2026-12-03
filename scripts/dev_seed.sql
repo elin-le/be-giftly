@@ -1,14 +1,49 @@
 -- Repeatable local development data for Giftly. This is intentionally not a Flyway migration.
+\if :{?reset_demo}
+\else
+\set reset_demo false
+\endif
+
 BEGIN;
+
+\if :reset_demo
+TRUNCATE TABLE
+    cart_item_option_selection, cart_item, cart,
+    order_item_component, review_image, review, payment, order_item, "order",
+    gift_box_config_item, gift_box_item, gift_box_config,
+    product_variant_option_value, product_image, product_variant_policy,
+    product_variant, product_option_value, product_option,
+    bundle_option, bundle_option_group, bundle_component,
+    gift_box_variant_detail, product_view_event, product, category, address
+CASCADE;
+
+DELETE FROM user_role ur
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM user_role admin_ur
+    JOIN role admin_role ON admin_role.id = admin_ur.role_id
+    WHERE admin_ur.user_id = ur.user_id
+      AND admin_role.name IN ('ADMIN', 'ROLE_ADMIN')
+);
+
+DELETE FROM "user" u
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM user_role admin_ur
+    JOIN role admin_role ON admin_role.id = admin_ur.role_id
+    WHERE admin_ur.user_id = u.id
+      AND admin_role.name IN ('ADMIN', 'ROLE_ADMIN')
+);
+\endif
 
 DO $$
 BEGIN
     IF NOT EXISTS (
         SELECT 1
         FROM flyway_schema_history
-        WHERE version = '20' AND success = TRUE
+        WHERE version = '26' AND success = TRUE
     ) THEN
-        RAISE EXCEPTION 'Giftly demo seed requires a database migrated through Flyway V20';
+        RAISE EXCEPTION 'Giftly demo seed requires a database migrated through Flyway V26';
     END IF;
 END $$;
 
@@ -177,12 +212,22 @@ FROM (VALUES
 ) AS extra(seq, slug, category_name, name, description, product_type, custom_component_type,
            price, alt_price, option_name, std_label, alt_label);
 
-INSERT INTO category (id, name, description)
+\i scripts/demo_cloudinary_assets.sql
+
+INSERT INTO category (id, name, description, image_public_id, image_secure_url)
 SELECT md5('giftly-demo-category:' || category_name)::uuid,
        category_name,
-       'Danh mục sản phẩm demo Giftly, dữ liệu phục vụ kiểm thử giao diện và API.'
+       'Danh mục sản phẩm Giftly, dữ liệu demo phục vụ kiểm thử giao diện và API.',
+       asset.public_id,
+       asset.secure_url
 FROM (SELECT DISTINCT category_name FROM _demo_product_seed) categories
-ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, description = EXCLUDED.description;
+JOIN _demo_cloudinary_asset asset
+  ON asset.asset_type = 'CATEGORY' AND asset.asset_key = categories.category_name
+ON CONFLICT (id) DO UPDATE SET
+    name = EXCLUDED.name,
+    description = EXCLUDED.description,
+    image_public_id = EXCLUDED.image_public_id,
+    image_secure_url = EXCLUDED.image_secure_url;
 
 INSERT INTO product (id, category_id, name, description, price, stock_quantity, product_type, status,
                      is_custom_box_eligible, created_at, updated_at, custom_component_type)
@@ -210,6 +255,7 @@ CREATE TEMP TABLE _demo_variant_seed ON COMMIT DROP AS
 SELECT p.seq, p.slug, p.name, p.product_type, p.product_status,
        p.is_perishable, p.shelf_life_hours, p.advance_payment_percent,
        v.suffix, v.label, v.price, v.stock_quantity, v.length, v.width, v.height, v.weight,
+       ROUND(v.price * (0.42 + (p.seq % 4) * 0.03), 2) AS cost_price,
        md5('giftly-demo-variant:' || p.slug || ':' || lower(v.suffix))::uuid AS variant_id,
        'DEMO-' || replace(upper(p.slug), '-', '_') || '-' || v.suffix AS sku
 FROM _demo_product_seed p
@@ -222,7 +268,7 @@ CROSS JOIN LATERAL (
 WHERE v.suffix = 'STD' OR p.alt_price IS NOT NULL;
 
 INSERT INTO product_variant (id, product_id, sku, price, stock_quantity, length, width, height,
-                             dimension_unit, weight, weight_unit, status)
+                             dimension_unit, weight, weight_unit, status, cost_price)
 SELECT v.variant_id,
        md5('giftly-demo-product:' || v.slug)::uuid,
        v.sku, v.price, v.stock_quantity, v.length, v.width, v.height, 'cm', v.weight, 'kg',
@@ -230,7 +276,8 @@ SELECT v.variant_id,
            WHEN v.product_status = 'DISCONTINUED' THEN 'DISCONTINUED'::variant_status
            WHEN v.stock_quantity = 0 THEN 'OUT_OF_STOCK'::variant_status
            ELSE 'AVAILABLE'::variant_status
-       END
+       END,
+       v.cost_price
 FROM _demo_variant_seed v
 ON CONFLICT (id) DO UPDATE SET
     product_id = EXCLUDED.product_id,
@@ -243,22 +290,27 @@ ON CONFLICT (id) DO UPDATE SET
     dimension_unit = EXCLUDED.dimension_unit,
     weight = EXCLUDED.weight,
     weight_unit = EXCLUDED.weight_unit,
-    status = EXCLUDED.status;
+    status = EXCLUDED.status,
+    cost_price = EXCLUDED.cost_price;
 
 INSERT INTO product_variant_policy (id, product_variant_id, is_perishable, shelf_life_hours,
-                                    return_policy, advance_payment_percent)
+                                    return_policy, advance_payment_percent, is_bulky)
 SELECT md5('giftly-demo-policy:' || v.slug || ':' || lower(v.suffix))::uuid,
        v.variant_id,
        v.is_perishable,
        v.shelf_life_hours,
-       CASE WHEN v.is_perishable THEN 'NO_RETURN' ELSE 'RETURNABLE' END,
-       v.advance_payment_percent
+       CASE WHEN v.is_perishable OR v.slug IN ('gift-seal-sticker', 'gift-tag-kraft')
+            THEN 'NO_RETURN' ELSE 'RETURNABLE' END,
+       v.advance_payment_percent,
+       v.slug IN ('mixed-flower-basket', 'orchid-pot', 'gift-box-round-ivory',
+                  'gift-set-new-home')
 FROM _demo_variant_seed v
 ON CONFLICT (product_variant_id) DO UPDATE SET
     is_perishable = EXCLUDED.is_perishable,
     shelf_life_hours = EXCLUDED.shelf_life_hours,
     return_policy = EXCLUDED.return_policy,
-    advance_payment_percent = EXCLUDED.advance_payment_percent;
+    advance_payment_percent = EXCLUDED.advance_payment_percent,
+    is_bulky = EXCLUDED.is_bulky;
 
 INSERT INTO gift_box_variant_detail (id, product_variant_id, inner_length, inner_width, inner_height,
                                     max_weight, dimension_unit, weight_unit)
@@ -315,38 +367,29 @@ ON CONFLICT (id) DO UPDATE SET
     variant_id = EXCLUDED.variant_id,
     option_value_id = EXCLUDED.option_value_id;
 
+DELETE FROM product_image WHERE public_id LIKE 'giftly-demo/%';
+
 INSERT INTO product_image (id, image_url, secure_url, public_id, is_primary, display_order,
                            product_variant_id, product_id)
-SELECT md5('giftly-demo-image:' || v.slug || ':' || lower(v.suffix))::uuid,
-       'https://images.unsplash.com/' ||
-       CASE
-           WHEN p.category_name = 'Hoa tươi' THEN 'photo-1490750967868-88aa4486c946'
-           WHEN p.category_name = 'Nến & hương thơm' THEN 'photo-1603006905003-be475563bc59'
-           WHEN p.category_name = 'Bánh kẹo & đồ uống' THEN 'photo-1544787219-7f47ccb76574'
-           WHEN p.category_name = 'Thiệp chúc mừng' THEN 'photo-1544816155-12df9643f363'
-           WHEN p.category_name = 'Đồ dùng cá nhân' THEN 'photo-1514228742587-6b1558fcca3d'
-           ELSE 'photo-1512909006721-3d6018887383'
-       END || '?auto=format&fit=crop&w=900&q=85',
-       'https://images.unsplash.com/' ||
-       CASE
-           WHEN p.category_name = 'Hoa tươi' THEN 'photo-1490750967868-88aa4486c946'
-           WHEN p.category_name = 'Nến & hương thơm' THEN 'photo-1603006905003-be475563bc59'
-           WHEN p.category_name = 'Bánh kẹo & đồ uống' THEN 'photo-1544787219-7f47ccb76574'
-           WHEN p.category_name = 'Thiệp chúc mừng' THEN 'photo-1544816155-12df9643f363'
-           WHEN p.category_name = 'Đồ dùng cá nhân' THEN 'photo-1514228742587-6b1558fcca3d'
-           ELSE 'photo-1512909006721-3d6018887383'
-       END || '?auto=format&fit=crop&w=900&q=85',
-       'giftly-demo/' || v.slug || '/' || lower(v.suffix),
-       v.suffix = 'STD', 1, v.variant_id, NULL
-FROM _demo_variant_seed v
-JOIN _demo_product_seed p ON p.slug = v.slug
+SELECT md5('giftly-demo-image:' || p.slug)::uuid,
+       asset.secure_url,
+       asset.secure_url,
+       asset.public_id,
+       TRUE,
+       1,
+       NULL,
+       md5('giftly-demo-product:' || p.slug)::uuid
+FROM _demo_product_seed p
+JOIN _demo_cloudinary_asset asset
+  ON asset.asset_type = 'PRODUCT' AND asset.asset_key = p.slug
 ON CONFLICT (id) DO UPDATE SET
     image_url = EXCLUDED.image_url,
     secure_url = EXCLUDED.secure_url,
     public_id = EXCLUDED.public_id,
     is_primary = EXCLUDED.is_primary,
     display_order = EXCLUDED.display_order,
-    product_variant_id = EXCLUDED.product_variant_id;
+    product_variant_id = EXCLUDED.product_variant_id,
+    product_id = EXCLUDED.product_id;
 
 INSERT INTO bundle_component (id, bundle_variant_id, component_variant_id, component_role,
                              quantity, is_required)
@@ -544,6 +587,30 @@ ALTER TABLE _demo_customer_seed ADD COLUMN customer_key TEXT;
 UPDATE _demo_customer_seed
 SET customer_key = lpad(customer_no::text, GREATEST(2, length(customer_no::text)), '0');
 
+ALTER TABLE _demo_customer_seed ADD COLUMN province_code TEXT;
+ALTER TABLE _demo_customer_seed ADD COLUMN commune_code TEXT;
+
+UPDATE _demo_customer_seed
+SET province_code = CASE customer_no % 3
+    WHEN 0 THEN '01'
+    WHEN 1 THEN '79'
+    ELSE '48'
+END;
+
+UPDATE _demo_customer_seed customer
+SET commune_code = (
+    SELECT commune.code
+    FROM administrative_commune commune
+    WHERE commune.province_code = customer.province_code
+    ORDER BY commune.code
+    OFFSET customer.customer_no % (
+        SELECT COUNT(*)
+        FROM administrative_commune
+        WHERE province_code = customer.province_code
+    )
+    LIMIT 1
+);
+
 INSERT INTO role (id, name)
 VALUES (md5('giftly-demo-role:ROLE_USER')::uuid, 'ROLE_USER')
 ON CONFLICT (name) DO NOTHING;
@@ -573,11 +640,17 @@ CROSS JOIN role r
 WHERE r.name = 'ROLE_USER'
 ON CONFLICT (id) DO UPDATE SET user_id = EXCLUDED.user_id, role_id = EXCLUDED.role_id;
 
-INSERT INTO address (id, user_id, recipient_name, phone, address_line, ward, district, city, is_default)
+INSERT INTO address (id, user_id, recipient_name, phone, address_line, ward, district, city,
+                     is_default, province_code, commune_code)
 SELECT md5('giftly-demo-address:' || c.customer_key || ':home')::uuid,
        md5('giftly-demo-user:' || c.customer_key)::uuid,
-       c.full_name, c.phone, c.address_line, c.ward, c.district, c.city, TRUE
+       c.full_name, c.phone, c.address_line, commune.name, NULL, province.name,
+       TRUE, province.code, commune.code
 FROM _demo_customer_seed c
+CROSS JOIN administrative_province province
+JOIN administrative_commune commune ON commune.code = c.commune_code
+    AND commune.province_code = c.province_code
+    AND province.code = c.province_code
 ON CONFLICT (id) DO UPDATE SET
     recipient_name = EXCLUDED.recipient_name,
     phone = EXCLUDED.phone,
@@ -585,26 +658,36 @@ ON CONFLICT (id) DO UPDATE SET
     ward = EXCLUDED.ward,
     district = EXCLUDED.district,
     city = EXCLUDED.city,
-    is_default = EXCLUDED.is_default;
+    is_default = EXCLUDED.is_default,
+    province_code = EXCLUDED.province_code,
+    commune_code = EXCLUDED.commune_code;
 
-INSERT INTO address (id, user_id, recipient_name, phone, address_line, ward, district, city, is_default)
+INSERT INTO address (id, user_id, recipient_name, phone, address_line, ward, district, city,
+                     is_default, province_code, commune_code)
 SELECT md5('giftly-demo-address:' || c.customer_key || ':work')::uuid,
        md5('giftly-demo-user:' || c.customer_key)::uuid,
        c.full_name,
        c.phone,
-       CASE c.customer_no
-           WHEN 1 THEN 'Tầng 8, tòa nhà CMC, phố Duy Tân'
-           WHEN 2 THEN 'Tầng 5, văn phòng Nguyễn Văn Cừ'
-           WHEN 3 THEN 'Tầng 3, khu văn phòng Mộ Lao'
-           WHEN 4 THEN 'Tầng 6, tòa nhà Lê Lợi'
-           WHEN 5 THEN 'Tầng 4, văn phòng Nguyễn Thị Minh Khai'
-           WHEN 6 THEN 'Tầng 2, khu thương mại Phan Đăng Lưu'
-           WHEN 7 THEN 'Tầng 7, văn phòng Nguyễn Du'
-           ELSE 'Tầng 3, khu văn phòng trung tâm'
-       END,
-       c.ward, c.district, c.city, FALSE
+       (10 + c.customer_no % 180)::text || ' Nguyễn Huệ',
+       commune.name,
+       NULL,
+       province.name,
+       FALSE,
+       province.code,
+       commune.code
 FROM _demo_customer_seed c
-WHERE c.customer_no <= 8
+CROSS JOIN administrative_province province
+CROSS JOIN LATERAL (
+    SELECT candidate.code, candidate.name
+    FROM administrative_commune candidate
+    WHERE candidate.province_code = province.code
+    ORDER BY candidate.code
+    OFFSET c.customer_no % (
+        SELECT COUNT(*) FROM administrative_commune WHERE province_code = province.code
+    )
+    LIMIT 1
+) commune
+WHERE province.code = '79'
 ON CONFLICT (id) DO UPDATE SET
     recipient_name = EXCLUDED.recipient_name,
     phone = EXCLUDED.phone,
@@ -612,7 +695,9 @@ ON CONFLICT (id) DO UPDATE SET
     ward = EXCLUDED.ward,
     district = EXCLUDED.district,
     city = EXCLUDED.city,
-    is_default = EXCLUDED.is_default;
+    is_default = EXCLUDED.is_default,
+    province_code = EXCLUDED.province_code,
+    commune_code = EXCLUDED.commune_code;
 
 INSERT INTO cart (id, user_id, updated_at)
 SELECT md5('giftly-demo-cart:' || c.customer_key)::uuid,
@@ -621,45 +706,19 @@ SELECT md5('giftly-demo-cart:' || c.customer_key)::uuid,
 FROM _demo_customer_seed c
 ON CONFLICT (id) DO UPDATE SET updated_at = EXCLUDED.updated_at;
 
-INSERT INTO gift_box_config (id, user_id, box_product_id, wrapping_product_id, ribbon_product_id,
-                             card_product_id, greeting_message, created_at,
-                             updated_at, review_status, review_note, capacity_ratio)
+INSERT INTO gift_box_config (id, user_id, created_at, updated_at, review_status, review_note)
 SELECT md5('giftly-demo-gift-config:' || c.customer_key)::uuid,
        md5('giftly-demo-user:' || c.customer_key)::uuid,
-       md5('giftly-demo-product:' || box.slug)::uuid,
-       md5('giftly-demo-product:kraft-wrap')::uuid,
-       md5('giftly-demo-product:satin-ribbon')::uuid,
-       md5('giftly-demo-product:' || card.slug)::uuid,
-       CASE c.customer_no
-           WHEN 1 THEN 'Chúc bạn luôn tìm thấy niềm vui trong những điều giản dị.'
-           WHEN 2 THEN 'Mừng sinh nhật, chúc bạn một năm thật nhiều trải nghiệm đẹp.'
-           WHEN 3 THEN 'Cảm ơn vì đã luôn đồng hành cùng mình.'
-           WHEN 4 THEN 'Chúc ngôi nhà mới luôn ngập tràn tiếng cười.'
-           WHEN 5 THEN 'Gửi bạn một chút ấm áp cho ngày đặc biệt.'
-           WHEN 6 THEN 'Chúc bạn luôn vững vàng và gặp nhiều may mắn.'
-           WHEN 7 THEN 'Một món quà nhỏ thay lời chúc mừng.'
-           ELSE 'Thân gửi bạn với tất cả sự trân trọng.'
-       END,
        CURRENT_TIMESTAMP - (c.customer_no * INTERVAL '1 day'),
        CURRENT_TIMESTAMP - INTERVAL '1 hour',
-       CASE WHEN c.customer_no <= 4 THEN 'APPROVED'::gift_box_review_status
+       CASE WHEN c.customer_no <= 12 THEN 'APPROVED'::gift_box_review_status
             ELSE 'PENDING'::gift_box_review_status END,
-       CASE WHEN c.customer_no <= 4 THEN NULL ELSE 'Chờ kiểm tra cách sắp xếp sản phẩm.' END,
-       48 + c.customer_no * 4
+       CASE WHEN c.customer_no <= 12 THEN NULL ELSE 'Chờ kiểm tra cách sắp xếp sản phẩm.' END
 FROM _demo_customer_seed c
-JOIN _demo_product_seed box ON box.seq = 19 + ((c.customer_no - 1) % 3)
-JOIN _demo_variant_seed box_variant ON box_variant.slug = box.slug AND box_variant.suffix = 'STD'
-JOIN _demo_product_seed card ON card.seq = CASE WHEN c.customer_no % 2 = 0 THEN 30 ELSE 29 END
-WHERE c.customer_no <= 8
+WHERE c.customer_no <= 15
 ON CONFLICT (id) DO UPDATE SET
-    box_product_id = EXCLUDED.box_product_id,
-    wrapping_product_id = EXCLUDED.wrapping_product_id,
-    ribbon_product_id = EXCLUDED.ribbon_product_id,
-    card_product_id = EXCLUDED.card_product_id,
-    greeting_message = EXCLUDED.greeting_message,
     review_status = EXCLUDED.review_status,
     review_note = EXCLUDED.review_note,
-    capacity_ratio = EXCLUDED.capacity_ratio,
     updated_at = EXCLUDED.updated_at;
 
 INSERT INTO gift_box_config_item (id, config_id, product_variant_id, quantity, component_type,
@@ -676,12 +735,13 @@ CROSS JOIN LATERAL (
         (2, 'kraft-wrap', 'WRAPPING'::text),
         (3, 'satin-ribbon', 'RIBBON'::text),
         (4, CASE WHEN c.customer_no % 2 = 0 THEN 'card-birthday' ELSE 'card-thank-you' END, 'GREETING_CARD'::text),
-        (5, CASE WHEN c.customer_no % 3 = 0 THEN 'soy-candle' ELSE 'dark-chocolate' END, NULL::text),
-        (6, CASE WHEN c.customer_no % 2 = 0 THEN 'ceramic-mug' ELSE 'teddy-bear' END, NULL::text)
+        (5, 'soy-candle', NULL::text),
+        (6, 'dark-chocolate', NULL::text),
+        (7, 'lavender-sachet', NULL::text)
 ) AS item(line_no, product_slug, component_type)
 JOIN _demo_product_seed product ON product.slug = item.product_slug
 JOIN _demo_variant_seed variant ON variant.slug = product.slug AND variant.suffix = 'STD'
-WHERE c.customer_no <= 8
+WHERE c.customer_no <= 15
 ON CONFLICT (id) DO UPDATE SET
     config_id = EXCLUDED.config_id,
     product_variant_id = EXCLUDED.product_variant_id,
@@ -689,34 +749,25 @@ ON CONFLICT (id) DO UPDATE SET
     message_text = EXCLUDED.message_text,
     message_rendering_method = EXCLUDED.message_rendering_method;
 
-INSERT INTO cart_item (id, cart_id, product_id, gift_box_config_id, quantity, product_variant_id)
+INSERT INTO cart_item (id, cart_id, quantity, product_variant_id)
 SELECT md5('giftly-demo-cart-item:' || c.customer_key || ':1')::uuid,
        md5('giftly-demo-cart:' || c.customer_key)::uuid,
-       NULL, NULL, 1 + (c.customer_no % 2), variant.variant_id
+       1 + (c.customer_no % 2), variant.variant_id
 FROM _demo_customer_seed c
 JOIN _demo_variant_seed variant ON variant.seq = ((c.customer_no - 1) % 18) + 1
     AND variant.suffix = 'STD'
 ON CONFLICT (id) DO UPDATE SET
     cart_id = EXCLUDED.cart_id,
-    product_id = EXCLUDED.product_id,
-    gift_box_config_id = EXCLUDED.gift_box_config_id,
     quantity = EXCLUDED.quantity,
     product_variant_id = EXCLUDED.product_variant_id;
 
-INSERT INTO cart_item (id, cart_id, product_id, gift_box_config_id, quantity, product_variant_id)
+INSERT INTO cart_item (id, cart_id, quantity, product_variant_id)
 SELECT md5('giftly-demo-cart-item:' || c.customer_key || ':2')::uuid,
        md5('giftly-demo-cart:' || c.customer_key)::uuid,
-       NULL,
-       CASE WHEN c.customer_no <= 8
-            THEN md5('giftly-demo-gift-config:' || c.customer_key)::uuid
-            ELSE NULL END,
        1,
-       CASE
-           WHEN c.customer_no <= 8 THEN NULL
-           ELSE variant.variant_id
-       END
+       variant.variant_id
 FROM _demo_customer_seed c
-LEFT JOIN _demo_variant_seed variant
+JOIN _demo_variant_seed variant
        ON variant.seq = CASE
            WHEN c.customer_no BETWEEN 9 AND 12 THEN 22 + (c.customer_no - 9)
            ELSE ((c.customer_no + 9) % 100) + 1
@@ -724,8 +775,6 @@ LEFT JOIN _demo_variant_seed variant
        AND variant.suffix = 'STD'
 ON CONFLICT (id) DO UPDATE SET
     cart_id = EXCLUDED.cart_id,
-    product_id = EXCLUDED.product_id,
-    gift_box_config_id = EXCLUDED.gift_box_config_id,
     quantity = EXCLUDED.quantity,
     product_variant_id = EXCLUDED.product_variant_id;
 
@@ -759,24 +808,30 @@ SELECT n AS order_no,
        customer.customer_no,
        md5('giftly-demo-user:' || customer.customer_key)::uuid AS user_id,
        md5('giftly-demo-address:' || customer.customer_key || ':home')::uuid AS address_id,
-       'GLY-DEMO-2026-' || lpad(n::text, 4, '0') AS order_number,
-       CASE n % 12
-           WHEN 0 THEN 'COMPLETED'
-           WHEN 1 THEN 'DELIVERED'
-           WHEN 2 THEN 'SHIPPING'
-           WHEN 3 THEN 'READY_TO_SHIP'
-           WHEN 4 THEN 'PACKAGING'
-           WHEN 5 THEN 'PROCESSING'
-           WHEN 6 THEN 'CONFIRMED'
-           WHEN 7 THEN 'PENDING_CONFIRMATION'
-           WHEN 8 THEN 'CANCELLED'
-           WHEN 9 THEN 'RETURNED'
-           WHEN 10 THEN 'FAILED'
-           ELSE 'RETURN_REQUESTED'
+       md5('giftly-demo-visitor:' || customer.customer_key)::uuid AS visitor_id,
+       CASE WHEN n <= 12
+            THEN md5('giftly-demo-gift-config:' || customer.customer_key)::uuid
+            ELSE NULL END AS gift_box_config_id,
+       n <= 12 AS is_custom,
+       'GLY-DEMO-' || to_char(CURRENT_DATE, 'YYYY') || '-' || lpad(n::text, 4, '0') AS order_number,
+       CASE
+           WHEN n % 60 < 36 THEN 'COMPLETED'
+           WHEN n % 60 < 48 THEN 'DELIVERED'
+           WHEN n % 60 = 48 THEN 'PROCESSING'
+           WHEN n % 60 = 49 THEN 'PACKAGING'
+           WHEN n % 60 = 50 THEN 'READY_TO_SHIP'
+           WHEN n % 60 = 51 THEN 'SHIPPING'
+           WHEN n % 60 = 52 THEN 'PENDING_CONFIRMATION'
+           WHEN n % 60 = 53 THEN 'CONFIRMED'
+           WHEN n % 60 = 54 THEN 'CANCELLED'
+           WHEN n % 60 = 55 THEN 'RETURN_REQUESTED'
+           WHEN n % 60 = 56 THEN 'RETURNED'
+           ELSE 'FAILED'
        END AS status,
-       CURRENT_TIMESTAMP - ((1000 - n) * INTERVAL '8 hours') - INTERVAL '1 day' AS ordered_at
-FROM generate_series(1, 1000) AS generated(n)
-JOIN _demo_customer_seed customer ON customer.customer_no = ((n - 1) % 100) + 1;
+       CURRENT_TIMESTAMP - ((360 - n + 3) * INTERVAL '1 day') AS ordered_at
+FROM generate_series(1, 360) AS generated(n)
+JOIN _demo_customer_seed customer
+  ON customer.customer_no = CASE WHEN n <= 12 THEN n ELSE ((n - 13) % 100) + 1 END;
 
 CREATE TEMP TABLE _demo_order_line_seed ON COMMIT DROP AS
 SELECT o.order_no,
@@ -790,7 +845,9 @@ SELECT o.order_no,
        variant.shelf_life_hours,
        variant.advance_payment_percent,
        policy.return_policy,
+       policy.is_bulky,
        product.name AS product_name,
+       variant.cost_price,
        md5('giftly-demo-product:' || product.slug)::uuid AS product_id
 FROM _demo_order_seed o
 CROSS JOIN LATERAL (
@@ -801,26 +858,109 @@ CROSS JOIN LATERAL (
 ) AS line(line_no, product_seq)
 JOIN _demo_variant_seed variant ON variant.seq = line.product_seq AND variant.suffix = 'STD'
 JOIN _demo_product_seed product ON product.seq = variant.seq
-JOIN product_variant_policy policy ON policy.product_variant_id = variant.variant_id;
+JOIN product_variant_policy policy ON policy.product_variant_id = variant.variant_id
+WHERE NOT o.is_custom;
+
+CREATE TEMP TABLE _demo_custom_order_line_seed ON COMMIT DROP AS
+SELECT o.order_no,
+       ROW_NUMBER() OVER (
+           PARTITION BY o.order_no
+           ORDER BY CASE item.component_type
+               WHEN 'BOX' THEN 1
+               WHEN 'WRAPPING' THEN 2
+               WHEN 'RIBBON' THEN 3
+               WHEN 'GREETING_CARD' THEN 4
+               ELSE 5
+           END, product.seq
+       ) AS line_no,
+       variant.variant_id,
+       variant.sku,
+       variant.label,
+       CASE WHEN item.component_type IS NULL
+                 AND product.product_type = 'PACKAGING_ACCESSORY'
+            THEN 0::numeric ELSE variant.price END AS price,
+       item.quantity,
+       variant.is_perishable,
+       variant.shelf_life_hours,
+       variant.advance_payment_percent,
+       policy.return_policy,
+       policy.is_bulky,
+       product.name AS product_name,
+       product.product_type,
+       md5('giftly-demo-product:' || product.slug)::uuid AS product_id,
+       variant.cost_price,
+       item.component_type,
+       CASE
+           WHEN item.component_type = 'BOX' THEN 'BOX'
+           WHEN item.component_type = 'GREETING_CARD' THEN 'GREETING_CARD'
+           WHEN item.component_type IS NULL THEN 'PRODUCT'
+           ELSE 'ACCESSORY'
+       END AS component_role,
+       item.message_text,
+       item.message_rendering_method
+FROM _demo_order_seed o
+JOIN gift_box_config_item item ON item.config_id = o.gift_box_config_id
+JOIN _demo_variant_seed variant ON variant.variant_id = item.product_variant_id
+JOIN _demo_product_seed product ON product.slug = variant.slug
+JOIN product_variant_policy policy ON policy.product_variant_id = variant.variant_id
+WHERE o.is_custom;
+
+UPDATE _demo_order_seed o
+SET address_id = md5('giftly-demo-address:' || lpad(o.customer_no::text,
+                                                    GREATEST(2, length(o.customer_no::text)), '0')
+                     || ':work')::uuid
+WHERE EXISTS (
+    SELECT 1
+    FROM _demo_order_line_seed line
+    WHERE line.order_no = o.order_no
+      AND (line.is_perishable OR line.return_policy = 'NO_RETURN')
+)
+OR EXISTS (
+    SELECT 1
+    FROM _demo_custom_order_line_seed line
+    WHERE line.order_no = o.order_no
+      AND (line.is_perishable OR line.return_policy = 'NO_RETURN')
+);
 
 CREATE TEMP TABLE _demo_order_totals ON COMMIT DROP AS
+WITH all_lines AS (
+    SELECT order_no, price, quantity, advance_payment_percent, is_perishable,
+           return_policy, is_bulky
+    FROM _demo_order_line_seed
+    UNION ALL
+    SELECT order_no, price, quantity, advance_payment_percent, is_perishable,
+           return_policy, is_bulky
+    FROM _demo_custom_order_line_seed
+), line_totals AS (
+    SELECT order_no,
+           SUM(price * quantity) AS subtotal,
+           MAX(advance_payment_percent) AS advance_payment_percent,
+           BOOL_OR(is_bulky OR is_perishable OR return_policy = 'NO_RETURN') AS high_shipping_fee
+    FROM all_lines
+    GROUP BY order_no
+)
 SELECT o.order_no,
        o.order_id,
        o.user_id,
        o.address_id,
+       o.visitor_id,
+       o.gift_box_config_id,
+       o.is_custom,
        o.order_number,
        o.status,
        o.ordered_at,
-       SUM(line.price * line.quantity) AS subtotal,
-       CASE WHEN SUM(line.price * line.quantity) >= 500000 THEN 0::numeric ELSE 30000::numeric END AS shipping_fee
+       line_totals.subtotal,
+       ROUND(line_totals.subtotal * line_totals.advance_payment_percent / 100, 2)
+           AS required_advance_amount,
+       CASE WHEN line_totals.high_shipping_fee THEN 50000::numeric ELSE 35000::numeric END
+           AS shipping_fee
 FROM _demo_order_seed o
-JOIN _demo_order_line_seed line ON line.order_no = o.order_no
-GROUP BY o.order_no, o.order_id, o.user_id, o.address_id, o.order_number, o.status, o.ordered_at;
+JOIN line_totals ON line_totals.order_no = o.order_no;
 
 INSERT INTO "order" (id, user_id, address_id, order_number, subtotal, shipping_fee, total_amount,
-                     status, ordered_at, required_advance_amount)
+                     status, ordered_at, required_advance_amount, visitor_id)
 SELECT order_id, user_id, address_id, order_number, subtotal, shipping_fee,
-       subtotal + shipping_fee, status, ordered_at, 0
+       subtotal + shipping_fee, status, ordered_at, required_advance_amount, visitor_id
 FROM _demo_order_totals
 ON CONFLICT (id) DO UPDATE SET
     user_id = EXCLUDED.user_id,
@@ -831,23 +971,25 @@ ON CONFLICT (id) DO UPDATE SET
     total_amount = EXCLUDED.total_amount,
     status = EXCLUDED.status,
     ordered_at = EXCLUDED.ordered_at,
-    required_advance_amount = EXCLUDED.required_advance_amount;
+    required_advance_amount = EXCLUDED.required_advance_amount,
+    visitor_id = EXCLUDED.visitor_id;
 
 INSERT INTO order_item (id, order_id, product_id, gift_box_config_id, product_variant_id,
                         item_name_snapshot, sku_snapshot, variant_snapshot, unit_price, quantity,
                         subtotal, return_policy_snapshot, advance_payment_percent_snapshot,
-                        required_advance_amount, is_perishable_snapshot, shelf_life_hours_snapshot)
+                        required_advance_amount, is_perishable_snapshot, shelf_life_hours_snapshot,
+                        unit_cost_snapshot)
 SELECT md5('giftly-demo-order-item:' || lpad(line.order_no::text,
                                              GREATEST(3, length(line.order_no::text)), '0')
            || ':' || line.line_no)::uuid,
        totals.order_id,
        NULL, NULL, line.variant_id,
        line.product_name, line.sku,
-       jsonb_build_object('label', line.label, 'sku', line.sku),
+       jsonb_build_object('label', line.label, 'sku', line.sku, 'productName', line.product_name),
        line.price, line.quantity, line.price * line.quantity,
        line.return_policy, line.advance_payment_percent,
        line.price * line.quantity * line.advance_payment_percent / 100,
-       line.is_perishable, line.shelf_life_hours
+       line.is_perishable, line.shelf_life_hours, line.cost_price
 FROM _demo_order_line_seed line
 JOIN _demo_order_totals totals ON totals.order_no = line.order_no
 ON CONFLICT (id) DO UPDATE SET
@@ -865,7 +1007,102 @@ ON CONFLICT (id) DO UPDATE SET
     advance_payment_percent_snapshot = EXCLUDED.advance_payment_percent_snapshot,
     required_advance_amount = EXCLUDED.required_advance_amount,
     is_perishable_snapshot = EXCLUDED.is_perishable_snapshot,
-    shelf_life_hours_snapshot = EXCLUDED.shelf_life_hours_snapshot;
+    shelf_life_hours_snapshot = EXCLUDED.shelf_life_hours_snapshot,
+    unit_cost_snapshot = EXCLUDED.unit_cost_snapshot;
+
+INSERT INTO order_item (id, order_id, product_id, gift_box_config_id, product_variant_id,
+                        item_name, item_name_snapshot, sku_snapshot, variant_snapshot,
+                        unit_price, unit_cost_snapshot, quantity, subtotal,
+                        return_policy_snapshot, advance_payment_percent_snapshot,
+                        is_perishable_snapshot, shelf_life_hours_snapshot, required_advance_amount)
+SELECT md5('giftly-demo-order-item:' || lpad(totals.order_no::text,
+                                             GREATEST(3, length(totals.order_no::text)), '0')
+           || ':custom')::uuid,
+       totals.order_id,
+       NULL,
+       totals.gift_box_config_id,
+       NULL,
+       'Hộp quà custom - ' || MAX(CASE WHEN line.component_type = 'BOX' THEN line.product_name END),
+       'Hộp quà custom - ' || MAX(CASE WHEN line.component_type = 'BOX' THEN line.product_name END),
+       NULL,
+       jsonb_build_object('giftBoxConfigId', totals.gift_box_config_id),
+       totals.subtotal,
+       SUM(line.cost_price * line.quantity),
+       1,
+       totals.subtotal,
+       CASE WHEN BOOL_OR(line.return_policy = 'NO_RETURN') THEN 'NO_RETURN' ELSE 'RETURNABLE' END,
+       MAX(line.advance_payment_percent),
+       BOOL_OR(line.is_perishable),
+       MAX(line.shelf_life_hours),
+       totals.required_advance_amount
+FROM _demo_order_totals totals
+JOIN _demo_custom_order_line_seed line ON line.order_no = totals.order_no
+WHERE totals.is_custom
+GROUP BY totals.order_no, totals.order_id, totals.gift_box_config_id,
+         totals.subtotal, totals.required_advance_amount
+ON CONFLICT (id) DO UPDATE SET
+    order_id = EXCLUDED.order_id,
+    gift_box_config_id = EXCLUDED.gift_box_config_id,
+    item_name = EXCLUDED.item_name,
+    item_name_snapshot = EXCLUDED.item_name_snapshot,
+    variant_snapshot = EXCLUDED.variant_snapshot,
+    unit_price = EXCLUDED.unit_price,
+    unit_cost_snapshot = EXCLUDED.unit_cost_snapshot,
+    subtotal = EXCLUDED.subtotal,
+    return_policy_snapshot = EXCLUDED.return_policy_snapshot,
+    advance_payment_percent_snapshot = EXCLUDED.advance_payment_percent_snapshot,
+    is_perishable_snapshot = EXCLUDED.is_perishable_snapshot,
+    shelf_life_hours_snapshot = EXCLUDED.shelf_life_hours_snapshot,
+    required_advance_amount = EXCLUDED.required_advance_amount;
+
+INSERT INTO order_item_component (
+    id, order_item_id, component_name, component_type, unit_price, quantity,
+    product_variant_id, component_role, product_name_snapshot, sku_snapshot,
+    variant_snapshot, is_complimentary, message_text, message_rendering_method,
+    return_policy_snapshot, advance_payment_percent_snapshot, is_perishable_snapshot,
+    shelf_life_hours_snapshot, unit_cost_snapshot
+)
+SELECT md5('giftly-demo-order-item-component:' || line.order_no || ':' || line.line_no)::uuid,
+       md5('giftly-demo-order-item:' || lpad(line.order_no::text,
+                                             GREATEST(3, length(line.order_no::text)), '0')
+           || ':custom')::uuid,
+       line.product_name,
+       line.component_type,
+       line.price,
+       line.quantity,
+       line.variant_id,
+       line.component_role,
+       line.product_name,
+       line.sku,
+       jsonb_build_object('label', line.label, 'sku', line.sku, 'productName', line.product_name),
+       line.price = 0,
+       line.message_text,
+       line.message_rendering_method,
+       line.return_policy,
+       line.advance_payment_percent,
+       line.is_perishable,
+       line.shelf_life_hours,
+       line.cost_price
+FROM _demo_custom_order_line_seed line
+ON CONFLICT (id) DO UPDATE SET
+    order_item_id = EXCLUDED.order_item_id,
+    component_name = EXCLUDED.component_name,
+    component_type = EXCLUDED.component_type,
+    unit_price = EXCLUDED.unit_price,
+    quantity = EXCLUDED.quantity,
+    product_variant_id = EXCLUDED.product_variant_id,
+    component_role = EXCLUDED.component_role,
+    product_name_snapshot = EXCLUDED.product_name_snapshot,
+    sku_snapshot = EXCLUDED.sku_snapshot,
+    variant_snapshot = EXCLUDED.variant_snapshot,
+    is_complimentary = EXCLUDED.is_complimentary,
+    message_text = EXCLUDED.message_text,
+    message_rendering_method = EXCLUDED.message_rendering_method,
+    return_policy_snapshot = EXCLUDED.return_policy_snapshot,
+    advance_payment_percent_snapshot = EXCLUDED.advance_payment_percent_snapshot,
+    is_perishable_snapshot = EXCLUDED.is_perishable_snapshot,
+    shelf_life_hours_snapshot = EXCLUDED.shelf_life_hours_snapshot,
+    unit_cost_snapshot = EXCLUDED.unit_cost_snapshot;
 
 INSERT INTO payment (id, order_id, payment_method, payment_status, amount, paid_at, payment_stage)
 SELECT md5('giftly-demo-payment:' || lpad(o.order_no::text,
@@ -875,27 +1112,17 @@ SELECT md5('giftly-demo-payment:' || lpad(o.order_no::text,
            WHEN 0 THEN 'COD'
            ELSE 'ZALOPAY'
        END,
-       CASE o.status
-           WHEN 'PENDING_CONFIRMATION' THEN 'PENDING'
-           WHEN 'CONFIRMED' THEN 'PENDING'
-           WHEN 'PROCESSING' THEN 'PAID'
-           WHEN 'PACKAGING' THEN 'PAID'
-           WHEN 'READY_TO_SHIP' THEN 'PAID'
-           WHEN 'SHIPPING' THEN 'PAID'
-           WHEN 'DELIVERED' THEN 'PAID'
-           WHEN 'COMPLETED' THEN 'PAID'
-           WHEN 'RETURN_REQUESTED' THEN 'PAID'
-           WHEN 'RETURNED' THEN 'REFUNDED'
-           WHEN 'CANCELLED' THEN 'REFUNDED'
-           ELSE 'FAILED'
+       CASE
+           WHEN o.status IN ('PENDING_CONFIRMATION', 'CONFIRMED') THEN 'PENDING'
+           WHEN o.status IN ('CANCELLED', 'RETURNED') THEN 'REFUNDED'
+           WHEN o.status = 'FAILED' THEN 'FAILED'
+           ELSE 'PAID'
        END,
-       totals.subtotal + totals.shipping_fee,
-       CASE WHEN o.status IN ('PROCESSING', 'PACKAGING', 'READY_TO_SHIP', 'SHIPPING', 'DELIVERED',
-                              'COMPLETED', 'RETURN_REQUESTED', 'RETURNED', 'CANCELLED')
-            THEN o.ordered_at + INTERVAL '15 minutes' ELSE NULL END,
+       o.subtotal + o.shipping_fee,
+       CASE WHEN o.status IN ('PENDING_CONFIRMATION', 'CONFIRMED', 'FAILED') THEN NULL
+            ELSE o.ordered_at + INTERVAL '15 minutes' END,
        'FULL_PAYMENT'
-FROM _demo_order_seed o
-JOIN _demo_order_totals totals ON totals.order_no = o.order_no
+FROM _demo_order_totals o
 ON CONFLICT (id) DO UPDATE SET
     order_id = EXCLUDED.order_id,
     payment_method = EXCLUDED.payment_method,
@@ -946,22 +1173,48 @@ SELECT md5('giftly-demo-review-image:' || lpad(o.order_no::text,
                                               GREATEST(3, length(o.order_no::text)), '0'))::uuid,
        md5('giftly-demo-review:' || lpad(o.order_no::text,
                                          GREATEST(3, length(o.order_no::text)), '0'))::uuid,
-       'https://images.unsplash.com/photo-1512909006721-3d6018887383?auto=format&fit=crop&w=900&q=85',
-       'giftly-demo/review/' || lpad(o.order_no::text,
-                                     GREATEST(3, length(o.order_no::text)), '0'),
+       asset.secure_url,
+       asset.public_id,
        o.ordered_at + INTERVAL '2 days'
 FROM _demo_order_seed o
+JOIN _demo_order_line_seed line ON line.order_no = o.order_no AND line.line_no = 1
+JOIN _demo_product_seed product ON md5('giftly-demo-product:' || product.slug)::uuid = line.product_id
+JOIN _demo_cloudinary_asset asset ON asset.asset_type = 'PRODUCT' AND asset.asset_key = product.slug
 WHERE o.status IN ('COMPLETED', 'DELIVERED') AND o.order_no % 2 = 0
 ON CONFLICT (id) DO UPDATE SET
     review_id = EXCLUDED.review_id,
     secure_url = EXCLUDED.secure_url,
     public_id = EXCLUDED.public_id;
 
+INSERT INTO product_view_event (id, product_id, visitor_id, viewed_on, viewed_at)
+SELECT md5('giftly-demo-view:' || line.order_no || ':' || line.line_no)::uuid,
+       line.product_id,
+       order_seed.visitor_id,
+       (order_seed.ordered_at - INTERVAL '1 day')::date,
+       order_seed.ordered_at - INTERVAL '1 day'
+FROM _demo_order_seed order_seed
+JOIN _demo_order_line_seed line ON line.order_no = order_seed.order_no
+WHERE order_seed.status IN ('COMPLETED', 'DELIVERED')
+UNION ALL
+SELECT md5('giftly-demo-view:' || line.order_no || ':' || line.line_no)::uuid,
+       line.product_id,
+       order_seed.visitor_id,
+       (order_seed.ordered_at - INTERVAL '1 day')::date,
+       order_seed.ordered_at - INTERVAL '1 day'
+FROM _demo_order_seed order_seed
+JOIN _demo_custom_order_line_seed line ON line.order_no = order_seed.order_no
+WHERE order_seed.status IN ('COMPLETED', 'DELIVERED')
+ON CONFLICT (product_id, visitor_id, viewed_on) DO NOTHING;
+
 DO $$
 DECLARE
     seeded_products INTEGER;
     seeded_customers INTEGER;
     seeded_orders INTEGER;
+    seeded_product_images INTEGER;
+    seeded_custom_orders INTEGER;
+    completed_orders INTEGER;
+    delivered_orders INTEGER;
 BEGIN
     SELECT COUNT(DISTINCT p.id) INTO seeded_products
     FROM product p
@@ -974,11 +1227,96 @@ BEGIN
 
     SELECT COUNT(*) INTO seeded_orders
     FROM "order" o
-    WHERE o.order_number LIKE 'GLY-DEMO-2026-%';
+    WHERE o.order_number LIKE 'GLY-DEMO-' || to_char(CURRENT_DATE, 'YYYY') || '-%';
 
-    IF seeded_products < 100 OR seeded_customers < 100 OR seeded_orders < 1000 THEN
-        RAISE EXCEPTION 'Demo seed count check failed: products %, customers %, orders %',
-            seeded_products, seeded_customers, seeded_orders;
+    SELECT COUNT(*) INTO seeded_product_images
+    FROM product_image
+    WHERE public_id LIKE 'giftly-demo/products/%';
+
+    SELECT COUNT(*) INTO seeded_custom_orders
+    FROM "order" o
+    JOIN order_item oi ON oi.order_id = o.id
+    WHERE o.order_number LIKE 'GLY-DEMO-' || to_char(CURRENT_DATE, 'YYYY') || '-%'
+      AND oi.gift_box_config_id IS NOT NULL;
+
+    SELECT COUNT(*) INTO completed_orders
+    FROM "order"
+    WHERE order_number LIKE 'GLY-DEMO-' || to_char(CURRENT_DATE, 'YYYY') || '-%'
+      AND status = 'COMPLETED';
+
+    SELECT COUNT(*) INTO delivered_orders
+    FROM "order"
+    WHERE order_number LIKE 'GLY-DEMO-' || to_char(CURRENT_DATE, 'YYYY') || '-%'
+      AND status = 'DELIVERED';
+
+    IF seeded_products < 100 OR seeded_customers < 100 OR seeded_orders <> 360
+       OR seeded_product_images < 100 OR seeded_custom_orders <> 12
+       OR completed_orders <= delivered_orders THEN
+        RAISE EXCEPTION 'Demo seed count check failed: products %, customers %, orders %, images %, custom orders %, completed %, delivered %',
+            seeded_products, seeded_customers, seeded_orders, seeded_product_images,
+            seeded_custom_orders, completed_orders, delivered_orders;
+    END IF;
+
+    IF EXISTS (
+        SELECT 1
+        FROM "order" o
+        WHERE o.order_number LIKE 'GLY-DEMO-' || to_char(CURRENT_DATE, 'YYYY') || '-%'
+          AND o.total_amount <> o.subtotal + o.shipping_fee
+    ) OR EXISTS (
+        SELECT 1
+        FROM _demo_order_totals expected
+        JOIN "order" actual ON actual.id = expected.order_id
+        WHERE actual.subtotal <> expected.subtotal
+           OR actual.shipping_fee <> expected.shipping_fee
+    ) THEN
+        RAISE EXCEPTION 'Demo seed order totals are inconsistent';
+    END IF;
+
+    IF EXISTS (
+        SELECT 1
+        FROM _demo_order_seed o
+        JOIN address a ON a.id = o.address_id
+        JOIN (
+            SELECT order_no, BOOL_OR(is_perishable OR return_policy = 'NO_RETURN') AS restricted
+            FROM (
+                SELECT order_no, is_perishable, return_policy FROM _demo_order_line_seed
+                UNION ALL
+                SELECT order_no, is_perishable, return_policy FROM _demo_custom_order_line_seed
+            ) item_lines
+            GROUP BY order_no
+        ) item_policy ON item_policy.order_no = o.order_no
+        WHERE item_policy.restricted AND a.province_code <> '79'
+    ) THEN
+        RAISE EXCEPTION 'A perishable/non-returnable demo order is outside Ho Chi Minh City';
+    END IF;
+
+    IF EXISTS (
+        SELECT 1
+        FROM _demo_order_seed o
+        JOIN _demo_order_totals totals ON totals.order_no = o.order_no
+        WHERE totals.shipping_fee <> CASE WHEN EXISTS (
+            SELECT 1
+            FROM (
+                SELECT order_no, is_bulky, is_perishable, return_policy FROM _demo_order_line_seed
+                UNION ALL
+                SELECT order_no, is_bulky, is_perishable, return_policy FROM _demo_custom_order_line_seed
+            ) policy
+            WHERE policy.order_no = o.order_no
+              AND (policy.is_bulky OR policy.is_perishable OR policy.return_policy = 'NO_RETURN')
+        ) THEN 50000 ELSE 35000 END
+    ) THEN
+        RAISE EXCEPTION 'Demo seed shipping fees do not match product policies';
+    END IF;
+
+    IF EXISTS (
+        SELECT 1
+        FROM _demo_order_totals totals
+        JOIN order_item item ON item.order_id = totals.order_id
+        WHERE totals.is_custom
+          AND (SELECT COUNT(*) FROM order_item_component component
+               WHERE component.order_item_id = item.id) <> 7
+    ) THEN
+        RAISE EXCEPTION 'A custom order must retain snapshots for all 7 selected items';
     END IF;
 END $$;
 
@@ -987,6 +1325,17 @@ FROM product p JOIN product_variant v ON v.product_id = p.id WHERE v.sku LIKE 'D
 UNION ALL
 SELECT 'customers', COUNT(*) FROM "user" WHERE email LIKE '%@example.test'
 UNION ALL
-SELECT 'orders', COUNT(*) FROM "order" WHERE order_number LIKE 'GLY-DEMO-2026-%';
+SELECT 'orders', COUNT(*) FROM "order"
+WHERE order_number LIKE 'GLY-DEMO-' || to_char(CURRENT_DATE, 'YYYY') || '-%'
+UNION ALL
+SELECT 'product images', COUNT(*) FROM product_image WHERE public_id LIKE 'giftly-demo/products/%'
+UNION ALL
+SELECT 'custom gift-box orders', COUNT(*) FROM order_item WHERE gift_box_config_id IS NOT NULL;
+
+SELECT status, COUNT(*) AS order_count
+FROM "order"
+WHERE order_number LIKE 'GLY-DEMO-' || to_char(CURRENT_DATE, 'YYYY') || '-%'
+GROUP BY status
+ORDER BY COUNT(*) DESC, status;
 
 COMMIT;

@@ -2,6 +2,7 @@ package elin.le.giftly.giftbox.service;
 
 import elin.le.giftly.common.enums.ProductType;
 import elin.le.giftly.common.enums.CustomComponentType;
+import elin.le.giftly.common.enums.DimensionUnit;
 import elin.le.giftly.common.enums.VariantStatus;
 import elin.le.giftly.exception.model.BadRequestException;
 import elin.le.giftly.exception.model.ResourceNotFoundException;
@@ -18,6 +19,7 @@ import elin.le.giftly.giftbox.repository.GiftBoxConfigItemRepository;
 import elin.le.giftly.product.entity.Product;
 import elin.le.giftly.product.entity.ProductImage;
 import elin.le.giftly.product.entity.ProductVariant;
+import elin.le.giftly.product.entity.GiftBoxVariantDetail;
 import elin.le.giftly.product.dto.ProductResponse;
 import elin.le.giftly.product.repository.ProductRepository;
 import elin.le.giftly.product.repository.ProductVariantRepository;
@@ -29,9 +31,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 
@@ -68,6 +72,9 @@ public class GiftBoxService {
     public GiftBoxResponse updateGiftBoxForAdmin(UUID giftBoxId, UpdateGiftBoxRequest request) {
         GiftBoxConfig config = giftBoxConfigRepository.findById(giftBoxId)
                 .orElseThrow(() -> new ResourceNotFoundException("GiftBox", "id", giftBoxId));
+        if (config.getPurchasedAt() != null) {
+            throw new BadRequestException("A purchased gift box cannot be changed");
+        }
         replaceGiftBoxSelections(config, request.boxVariantId(), request.components(), request.items());
         config.setReviewStatus(elin.le.giftly.common.enums.GiftBoxReviewStatus.PENDING);
         config.setReviewNote(null);
@@ -95,7 +102,7 @@ public class GiftBoxService {
         String email = SecurityContextHolder.getContext().getAuthentication().getName();
         UUID userId = getCurrentUserId(email);
 
-        List<GiftBoxConfig> configs = giftBoxConfigRepository.findByUserId(userId);
+        List<GiftBoxConfig> configs = giftBoxConfigRepository.findByUserIdAndPurchasedAtIsNull(userId);
         return configs.stream()
                 .map(this::toGiftBoxResponse)
                 .toList();
@@ -112,6 +119,9 @@ public class GiftBoxService {
         if (!config.getUserId().equals(userId)) {
             throw new BadRequestException("You do not have access to this gift box");
         }
+        if (config.getPurchasedAt() != null) {
+            throw new ResourceNotFoundException("GiftBox", "id", id);
+        }
 
         return toGiftBoxResponse(config);
     }
@@ -127,6 +137,9 @@ public class GiftBoxService {
         if (!config.getUserId().equals(userId)) {
             throw new BadRequestException("You do not have access to this gift box");
         }
+        if (config.getPurchasedAt() != null) {
+            throw new BadRequestException("A purchased gift box cannot be deleted because it is referenced by an order");
+        }
 
         giftBoxConfigRepository.delete(config);
     }
@@ -136,12 +149,7 @@ public class GiftBoxService {
         String email = SecurityContextHolder.getContext().getAuthentication().getName();
         UUID userId = getCurrentUserId(email);
 
-        GiftBoxConfig config = giftBoxConfigRepository.findById(giftBoxId)
-                .orElseThrow(() -> new ResourceNotFoundException("GiftBox", "id", giftBoxId));
-
-        if (!config.getUserId().equals(userId)) {
-            throw new BadRequestException("You do not have access to this gift box");
-        }
+        GiftBoxConfig config = getOwnedConfig(giftBoxId, userId);
 
         ProductVariant variant = productVariantRepository.findById(request.productVariantId())
                 .orElseThrow(() -> new ResourceNotFoundException("Product Variant", "id", request.productVariantId()));
@@ -310,12 +318,7 @@ public class GiftBoxService {
         String email = SecurityContextHolder.getContext().getAuthentication().getName();
         UUID userId = getCurrentUserId(email);
 
-        GiftBoxConfig config = giftBoxConfigRepository.findById(giftBoxId)
-                .orElseThrow(() -> new ResourceNotFoundException("GiftBox", "id", giftBoxId));
-
-        if (!config.getUserId().equals(userId)) {
-            throw new BadRequestException("You do not have access to this gift box");
-        }
+        GiftBoxConfig config = getOwnedConfig(giftBoxId, userId);
 
         GiftBoxConfigItem item = giftBoxConfigItemRepository.findById(itemId)
                 .orElseThrow(() -> new ResourceNotFoundException("GiftBoxConfigItem", "id", itemId));
@@ -340,6 +343,9 @@ public class GiftBoxService {
         GiftBoxResponse.BoxProductResponse boxResponse = null;
         List<GiftBoxResponse.ComponentResponse> componentResponses = new ArrayList<>();
         List<GiftBoxResponse.GiftBoxItemResponse> itemResponses = new ArrayList<>();
+        ProductVariant boxVariant = null;
+        BigDecimal occupiedVolumeCm3 = BigDecimal.ZERO;
+        boolean contentDimensionsComplete = true;
         for (GiftBoxConfigItem item : items) {
             ProductVariant variant = productVariantRepository.findById(item.getProductVariantId())
                     .orElseThrow(() -> new ResourceNotFoundException("Product Variant", "id", item.getProductVariantId()));
@@ -352,6 +358,7 @@ public class GiftBoxService {
             List<ProductResponse.ImageResponse> images = getImageResponses(product, variant);
 
             if (item.getComponentType() == CustomComponentType.BOX) {
+                boxVariant = variant;
                 boxResponse = new GiftBoxResponse.BoxProductResponse(
                         variant.getId(), product.getName(), variant.getSku(), price, images);
             } else if (item.getComponentType() != null) {
@@ -362,6 +369,16 @@ public class GiftBoxService {
                 itemResponses.add(new GiftBoxResponse.GiftBoxItemResponse(
                         item.getId(), variant.getId(), product.getName(), variant.getSku(),
                         price, item.getQuantity(), subtotal, images));
+                if (!isCapacityAccessory(product)) {
+                    BigDecimal itemVolumeCm3 = volumeInCubicCentimeters(
+                            variant.getLength(), variant.getWidth(), variant.getHeight(), variant.getDimensionUnit());
+                    if (itemVolumeCm3 == null || item.getQuantity() == null || item.getQuantity() < 1) {
+                        contentDimensionsComplete = false;
+                    } else {
+                        occupiedVolumeCm3 = occupiedVolumeCm3.add(
+                                itemVolumeCm3.multiply(BigDecimal.valueOf(item.getQuantity())));
+                    }
+                }
             }
         }
 
@@ -374,8 +391,70 @@ public class GiftBoxService {
                 boxResponse,
                 componentResponses,
                 itemResponses,
-                totalPrice
+                totalPrice,
+                estimateCapacity(boxVariant, occupiedVolumeCm3, contentDimensionsComplete)
         );
+    }
+
+    private GiftBoxResponse.CapacityEstimateResponse estimateCapacity(
+            ProductVariant boxVariant,
+            BigDecimal occupiedVolumeCm3,
+            boolean contentDimensionsComplete) {
+        GiftBoxVariantDetail detail = boxVariant.getGiftBoxVariantDetail();
+        BigDecimal capacityVolumeCm3 = detail == null ? null : volumeInCubicCentimeters(
+                detail.getInnerLength(), detail.getInnerWidth(), detail.getInnerHeight(), detail.getDimensionUnit());
+        boolean complete = contentDimensionsComplete && capacityVolumeCm3 != null;
+        BigDecimal reportedOccupiedVolume = contentDimensionsComplete
+                ? occupiedVolumeCm3.setScale(2, RoundingMode.HALF_UP)
+                : null;
+        BigDecimal reportedCapacityVolume = capacityVolumeCm3 == null
+                ? null
+                : capacityVolumeCm3.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal fillPercentage = complete
+                ? occupiedVolumeCm3.multiply(BigDecimal.valueOf(100))
+                        .divide(capacityVolumeCm3, 8, RoundingMode.HALF_UP)
+                        .setScale(2, RoundingMode.HALF_UP)
+                : null;
+
+        return new GiftBoxResponse.CapacityEstimateResponse(
+                reportedOccupiedVolume,
+                reportedCapacityVolume,
+                fillPercentage,
+                complete
+        );
+    }
+
+    private BigDecimal volumeInCubicCentimeters(
+            Double length,
+            Double width,
+            Double height,
+            String dimensionUnit) {
+        if (length == null || width == null || height == null || dimensionUnit == null
+                || !Double.isFinite(length) || !Double.isFinite(width) || !Double.isFinite(height)
+                || length <= 0 || width <= 0 || height <= 0) {
+            return null;
+        }
+
+        DimensionUnit unit;
+        try {
+            unit = DimensionUnit.valueOf(dimensionUnit.toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException exception) {
+            return null;
+        }
+        BigDecimal centimetersPerUnit = switch (unit) {
+            case MM -> new BigDecimal("0.1");
+            case CM -> BigDecimal.ONE;
+            case M -> new BigDecimal("100");
+        };
+        BigDecimal lengthCm = BigDecimal.valueOf(length).multiply(centimetersPerUnit);
+        BigDecimal widthCm = BigDecimal.valueOf(width).multiply(centimetersPerUnit);
+        BigDecimal heightCm = BigDecimal.valueOf(height).multiply(centimetersPerUnit);
+        return lengthCm.multiply(widthCm).multiply(heightCm);
+    }
+
+    private boolean isCapacityAccessory(Product product) {
+        return product.getProductType() == ProductType.PACKAGING_ACCESSORY
+                || product.getProductType() == ProductType.GREETING_CARD;
     }
 
     private List<ProductResponse.ImageResponse> getImageResponses(Product product, ProductVariant variant) {
@@ -407,6 +486,9 @@ public class GiftBoxService {
                 .orElseThrow(() -> new ResourceNotFoundException("GiftBox", "id", giftBoxId));
         if (!config.getUserId().equals(userId)) {
             throw new BadRequestException("You do not have access to this gift box");
+        }
+        if (config.getPurchasedAt() != null) {
+            throw new BadRequestException("A purchased gift box can no longer be changed");
         }
         return config;
     }

@@ -49,6 +49,9 @@ public class OrderItem {
     @Column(name = "unit_price", nullable = false, precision = 19, scale = 2)
     private BigDecimal unitPrice;
 
+    @Column(name = "unit_cost_snapshot", precision = 19, scale = 2)
+    private BigDecimal unitCostSnapshot;
+
     @Column(nullable = false)
     private Integer quantity;
 

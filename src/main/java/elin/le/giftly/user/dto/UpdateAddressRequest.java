@@ -16,6 +16,20 @@ public record UpdateAddressRequest(
 
         String district,
 
-        @NotBlank(message = "City is required")
-        String city
-) {}
+        String city,
+
+        String provinceCode,
+
+        String communeCode
+) {
+    public UpdateAddressRequest(
+            String recipientName,
+            String phone,
+            String addressLine,
+            String ward,
+            String district,
+            String city
+    ) {
+        this(recipientName, phone, addressLine, ward, district, city, null, null);
+    }
+}

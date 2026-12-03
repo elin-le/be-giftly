@@ -13,5 +13,6 @@ import java.util.UUID;
 @Repository
 public interface GiftBoxConfigRepository extends JpaRepository<GiftBoxConfig, UUID> {
     List<GiftBoxConfig> findByUserId(UUID userId);
+    List<GiftBoxConfig> findByUserIdAndPurchasedAtIsNull(UUID userId);
     Page<GiftBoxConfig> findByReviewStatus(GiftBoxReviewStatus reviewStatus, Pageable pageable);
 }

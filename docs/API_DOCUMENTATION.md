@@ -557,6 +557,9 @@ Lấy thông tin chi tiết của một sản phẩm bao gồm variants, ảnh c
         "weight": 0.5,
         "weightUnit": "kg",
         "status": "AVAILABLE",
+        "isPerishable": false,
+        "isBulky": false,
+        "returnPolicy": "RETURNABLE",
         "images": [ ... ],
         "optionValues": [
           {
@@ -645,6 +648,9 @@ Dùng để tìm biến thể (variant) tương ứng với các tùy chọn (m�
     "weightUnit": "kg",
     "stockQuantity": 50,
     "status": "ACTIVE",
+    "isPerishable": false,
+    "isBulky": false,
+    "returnPolicy": "RETURNABLE",
     "images": [
       {
         "id": "uuid",
@@ -923,6 +929,7 @@ GET /api/bundles/variants/{variantId}/policy
     "id": "uuid",
     "variantId": "uuid",
     "isPerishable": true,
+    "isBulky": false,
     "shelfLifeHours": 24,
     "returnPolicy": "NO_RETURN",
     "advancePaymentPercent": 50.00
@@ -984,6 +991,8 @@ Gửi `items: []` để xóa các món thường khỏi cấu hình mà vẫn gi
 
 **Response (200):** Trả về `GiftBoxResponse` đã lưu, gồm hộp, components, danh sách món, ảnh và tổng giá.
 
+Response cũng có `capacityEstimate` do backend tính theo cùng công thức mô tả ở mục **4.12 Gift Boxes**. FE hiển thị trực tiếp các giá trị này, không tự tính lại.
+
 **Lỗi:** `400` nếu variant không phù hợp/không còn bán, số lượng vượt tồn kho, vượt sức chứa/khối lượng hoặc cấu hình không thỏa các ràng buộc; `404` nếu không tìm thấy hộp/variant.
 
 ---
@@ -999,11 +1008,16 @@ POST /api/gift-boxes/{giftBoxId}/purchase
 ```json
 {
   "addressId": "uuid",
-  "quantity": 1
+  "quantity": 1,
+  "visitorId": "<stable-anonymous-visitor-uuid>"
 }
 ```
 
-Endpoint tạo đơn trực tiếp từ cấu hình hộp đã lưu, độc lập với cart và không thêm/xóa cart item. Backend kiểm tra quyền sở hữu cấu hình, hộp và các component bắt buộc, số lượng tối thiểu/tối đa, tồn kho, khối lượng và kích thước; hộp phải có ít nhất 3 món không phải phụ kiện/thiệp.
+`visitorId` tùy chọn; gửi cùng ID mà FE dùng để ghi nhận lượt xem nếu muốn đo conversion. Endpoint tạo đơn trực tiếp từ cấu hình hộp đã lưu, độc lập với cart và không thêm/xóa cart item. Backend kiểm tra quyền sở hữu cấu hình, hộp và các component bắt buộc, số lượng tối thiểu/tối đa, tồn kho, khối lượng và kích thước; hộp phải có ít nhất 3 món không phải phụ kiện/thiệp.
+
+Sau khi tạo order thành công, cấu hình được đánh dấu đã mua và không còn xuất hiện trong danh sách draft; không thể mua hoặc chỉnh sửa cấu hình đó lần nữa. Backend vẫn giữ cấu hình cùng item để bảo toàn quan hệ lịch sử, còn order chứa snapshot riêng của từng thành phần. Nếu tạo order thất bại, cấu hình vẫn là draft.
+
+Phí giao hàng giống checkout cart: `50.000` nếu có variant cồng kềnh (`isBulky`), dễ hỏng (`isPerishable`) hoặc không đổi trả (`NO_RETURN`), còn lại `35.000`. Hàng dễ hỏng/không đổi trả chỉ được giao tới địa chỉ TP. Hồ Chí Minh (mã tỉnh `79`); ngoài vùng trả `400` và order không được tạo. Với địa chỉ legacy không có `provinceCode`, backend nhận diện tên `city` TP.HCM sau khi bỏ dấu và ký tự phân cách; nên dùng mã danh mục cho địa chỉ mới. Client không gửi phí ship; response `OrderResponse` có `shippingFee` và `totalAmount` đã tính phí.
 
 **Response (200):** Trả `OrderResponse`; `items` chứa một order item hộp custom với `giftBoxConfigId` và danh sách `components` snapshot.
 
@@ -1127,9 +1141,12 @@ POST /api/orders
 
 ```json
 {
-  "addressId": "uuid"
+  "addressId": "uuid",
+  "visitorId": "<stable-anonymous-visitor-uuid>"
 }
 ```
+
+`visitorId` tùy chọn và phải khớp với ID đã dùng khi ghi nhận lượt xem để conversion attribution hoạt động. Phí giao hàng được tính ở backend: `50.000` nếu order có ít nhất một variant `isBulky`, `isPerishable` hoặc `returnPolicy=NO_RETURN`; còn lại `35.000`. Hàng dễ hỏng hoặc `NO_RETURN` chỉ giao tới TP. Hồ Chí Minh (mã tỉnh `79`) theo danh mục sau sáp nhập; ngoài vùng trả `400` và không tạo đơn. Với địa chỉ legacy không có `provinceCode`, backend nhận diện tên `city` TP.HCM sau khi bỏ dấu và ký tự phân cách; client không gửi `shippingFee`.
 
 **Response (200):**
 
@@ -1141,18 +1158,22 @@ POST /api/orders
     "id": "uuid",
     "orderNumber": "ORD-20261122-001",
     "subtotal": 100000,
-    "shippingFee": 30000,
-    "totalAmount": 130000,
+    "shippingFee": 35000,
+    "totalAmount": 135000,
     "status": "PENDING_CONFIRMATION",
     "orderedAt": "2026-11-22T17:00:00",
     "address": {
       "id": "uuid",
       "recipientName": "John Doe",
       "phone": "0839003848",
-      "addressLine": "123 Đường ABC",
-      "ward": "Phường 1",
-      "district": "Quận 1",
-      "city": "TP. Hồ Chí Minh"
+      "addressLine": "12 Đường Nguyễn Huệ, Thành phố Thủ Dầu Một",
+      "ward": "Phường Thủ Dầu Một",
+      "district": null,
+      "city": "TP. Hồ Chí Minh",
+      "provinceCode": "79",
+      "provinceName": "TP. Hồ Chí Minh",
+      "communeCode": "25747",
+      "communeName": "Phường Thủ Dầu Một"
     },
     "items": [
       {
@@ -1458,9 +1479,64 @@ PATCH /api/users/me
 
 ---
 
-### 4.10. Addresses (Cần auth)
+### 4.10. Administrative directory and addresses
 
-#### 4.10.1. Tạo địa chỉ
+Danh mục được đóng gói trong backend, không cần gọi dịch vụ địa chỉ ngoài. Data source: HuyChuong, [Vietnam Administrative Units](https://github.com/HuyChuong/vietnam-administrative-units), CC BY 4.0; dữ liệu gốc hiện tại đến 20/09/2026, gồm 34 tỉnh/thành và 3.321 đơn vị cấp xã. Backend nạp/cập nhật dữ liệu khi khởi động sau migration V26. Giới hạn giao hàng TP.HCM hiện hiểu là toàn bộ địa giới mới của tỉnh/thành mã `79`, gồm các đơn vị được sáp nhập; nếu nghiệp vụ muốn giới hạn riêng khu vực nội thành cũ thì cần danh sách vùng giao hàng chi tiết hơn.
+
+#### 4.10.1. Danh sách tỉnh/thành
+
+```http
+GET /api/locations/provinces
+```
+
+Public, không cần auth. Trả `200 ApiResponse<ProvinceResponse[]>`; mỗi phần tử có `code`, `name`, `fullName`, `type`, `communeCount`.
+
+```json
+{
+  "success": true,
+  "message": "Success",
+  "data": [
+    { "code": "79", "name": "TP. Hồ Chí Minh", "fullName": "Thành phố Hồ Chí Minh", "type": "Thành phố", "communeCount": 168 }
+  ],
+  "timestamp": "2026-11-30T15:00:00"
+}
+```
+
+#### 4.10.2. Danh sách xã/phường/đặc khu
+
+```http
+GET /api/locations/provinces/{provinceCode}/communes
+```
+
+Public, không cần auth. Trả `200 ApiResponse<CommuneResponse[]>`; mỗi phần tử có `code`, `name`, `type`, `provinceCode`, `provinceName`, `postalCode`. Province không tồn tại trả `400`.
+
+Ví dụ response:
+
+```json
+{
+  "success": true,
+  "message": "Success",
+  "data": [
+    {
+      "code": "25747",
+      "name": "Phường Thủ Dầu Một",
+      "type": "Phường",
+      "provinceCode": "79",
+      "provinceName": "TP. Hồ Chí Minh",
+      "postalCode": null
+    }
+  ],
+  "timestamp": "2026-11-30T15:00:00"
+}
+```
+
+#### 4.10.3. CRUD địa chỉ giao hàng (Cần auth)
+
+Các endpoint CRUD địa chỉ đều cần user đăng nhập. Địa chỉ mới nên gửi mã từ API danh mục. `provinceCode` và `communeCode` phải gửi cùng nhau; backend xác minh xã/phường thuộc đúng tỉnh/thành rồi tự lưu `city`/`ward` tương ứng. `district` vẫn được chấp nhận cho tương thích với địa chỉ cũ, nhưng không thuộc cấu trúc hành chính mới. Payload legacy không gửi cả hai mã vẫn được chấp nhận nếu có `city`; `ward`/`district` là text tùy chọn. Nếu dùng mã hành chính thì gửi cả hai mã, không gửi đơn lẻ.
+
+`POST` yêu cầu `recipientName`, `phone`, `addressLine`; `isDefault` tùy chọn, mặc định `false`. `PUT /api/addresses/{addressId}` là update (không phải partial PATCH): phải gửi `recipientName`, `phone`, `addressLine` và một trong hai kiểu location: cặp mã tỉnh/xã hoặc payload legacy có `city`. `ward`/`district` không gửi trong payload legacy sẽ thành `null`; endpoint update không nhận `isDefault`, hãy dùng `PUT /api/addresses/{addressId}/set-default` để đổi mặc định. Mọi `AddressResponse` có thêm `provinceCode`, `provinceName`, `communeCode`, `communeName`; với địa chỉ legacy, mã có thể là `null` và các tên được lấy từ `city`/`ward` đã lưu.
+
+##### Tạo địa chỉ — `POST /api/addresses`
 
 ```
 POST /api/addresses
@@ -1472,15 +1548,14 @@ POST /api/addresses
 {
   "recipientName": "John Doe",
   "phone": "0839003848",
-  "addressLine": "123 Đường ABC",
-  "ward": "Phường 1",
-  "district": "Quận 1",
-  "city": "TP. Hồ Chí Minh",
+  "provinceCode": "79",
+  "communeCode": "25747",
+  "addressLine": "12 Đường Nguyễn Huệ, số nhà 12",
   "isDefault": true
 }
 ```
 
-**Response (201):**
+**Response (200):**
 
 ```json
 {
@@ -1490,11 +1565,15 @@ POST /api/addresses
     "id": "uuid",
     "recipientName": "John Doe",
     "phone": "0839003848",
-    "addressLine": "123 Đường ABC",
-    "ward": "Phường 1",
-    "district": "Quận 1",
+    "addressLine": "12 Đường Nguyễn Huệ, số nhà 12",
+    "ward": "Phường Thủ Dầu Một",
+    "district": null,
     "city": "TP. Hồ Chí Minh",
-    "isDefault": true
+    "isDefault": true,
+    "provinceCode": "79",
+    "provinceName": "TP. Hồ Chí Minh",
+    "communeCode": "25747",
+    "communeName": "Phường Thủ Dầu Một"
   },
   "timestamp": "2026-11-22T17:00:00"
 }
@@ -1502,7 +1581,7 @@ POST /api/addresses
 
 ---
 
-#### 4.10.2. Cập nhật địa chỉ
+##### Cập nhật địa chỉ — `PUT /api/addresses/{addressId}`
 
 ```
 PUT /api/addresses/{addressId}
@@ -1515,27 +1594,28 @@ PUT /api/addresses/{addressId}
   "recipientName": "John Doe",
   "phone": "0839003848",
   "addressLine": "456 Đường XYZ",
-  "ward": "Phường 2",
-  "district": "Quận 1",
-  "city": "TP. Hồ Chí Minh"
+  "provinceCode": "79",
+  "communeCode": "25747"
 }
 ```
 
-**Response (200):** Trả về `AddressResponse` đã cập nhật.
+**Response (200):** Trả về `ApiResponse<AddressResponse>` đã cập nhật. Cặp mã không tồn tại/không khớp tỉnh hoặc thiếu `city` trong payload legacy trả `400`. Địa chỉ không thuộc user hiện tại bị từ chối; địa chỉ không tồn tại trả `404`.
 
 ---
 
-#### 4.10.3. Đặt địa chỉ mặc định
+##### Đặt địa chỉ mặc định
 
 ```
 PUT /api/addresses/{addressId}/set-default
 ```
 
-**Response (200):** Trả về `AddressResponse` đã cập nhật.
+**Response (200):** Trả `ApiResponse<AddressResponse>` đã cập nhật.
+
+Endpoint này bỏ mặc định ở địa chỉ khác của cùng user. Không cần gửi request body.
 
 ---
 
-#### 4.10.4. Xóa địa chỉ
+##### Xóa địa chỉ
 
 ```
 DELETE /api/addresses/{addressId}
@@ -1554,23 +1634,23 @@ DELETE /api/addresses/{addressId}
 
 ---
 
-#### 4.10.5. Lấy danh sách địa chỉ của tôi
+##### Lấy danh sách địa chỉ của tôi
 
 ```
 GET /api/addresses
 ```
 
-**Response (200):** Trả về `List<AddressResponse>`.
+**Response (200):** Trả `ApiResponse<List<AddressResponse>>`; mỗi địa chỉ có cùng schema `AddressResponse` được minh họa ở endpoint tạo.
 
 ---
 
-#### 4.10.6. Lấy địa chỉ theo ID
+##### Lấy địa chỉ theo ID
 
 ```
 GET /api/addresses/{addressId}
 ```
 
-**Response (200):** Trả về `AddressResponse`.
+**Response (200):** Trả `ApiResponse<AddressResponse>`; chỉ đọc được địa chỉ thuộc user hiện tại.
 
 ---
 
@@ -1605,7 +1685,7 @@ POST /api/payments
     "paymentMethod": "COD",
     "paymentStatus": "PENDING",
     "paymentStage": "FULL_PAYMENT",
-    "amount": 130000,
+    "amount": 135000,
     "paidAt": null,
     "checkoutUrl": null
   },
@@ -1654,6 +1734,19 @@ POST /api/payments/{paymentId}/zalopay/callback?success=true
 ---
 
 ### 4.12. Gift Boxes (Cần auth)
+
+Mọi response `GiftBoxResponse` trong các API tạo/cập nhật/lấy/xóa item đều kèm `capacityEstimate`; FE dùng dữ liệu này làm nguồn chuẩn để hiển thị độ đầy, không tự cộng thể tích. Backend quy đổi kích thước về `cm`, tính `capacityVolumeCm3 = innerLength × innerWidth × innerHeight` và `occupiedVolumeCm3 = tổng(length × width × height × quantity)` của các món thường không phải phụ kiện đóng gói/thiệp. `fillPercentage = occupiedVolumeCm3 / capacityVolumeCm3 × 100`, làm tròn hai chữ số thập phân; giá trị không bị chặn ở 100%.
+
+```json
+"capacityEstimate": {
+  "occupiedVolumeCm3": 200.00,
+  "capacityVolumeCm3": 2000.00,
+  "fillPercentage": 10.00,
+  "complete": true
+}
+```
+
+Nếu thiếu/kích thước không hợp lệ hoặc thiếu đơn vị của hộp hay bất kỳ món thường nào được tính, `complete` là `false` và `fillPercentage` là `null`; `occupiedVolumeCm3` cũng là `null` nếu thiếu kích thước món, còn `capacityVolumeCm3` là `null` nếu thiếu kích thước hộp. Khi `complete=false`, FE nên hiển thị trạng thái chưa đủ dữ liệu thay vì tự ước tính. Đây là ước tính theo tổng thể tích, không mô phỏng cách xếp món và không thay thế validation lọt kích thước/khối lượng khi lưu hoặc mua.
 
 #### 4.12.1. Tạo hộp quà
 
@@ -1722,7 +1815,13 @@ Chọn hộp sẽ tạo cấu hình draft được lưu trên backend ngay lập
         "images": [ { "secureUrl": "https://...", "isPrimary": true } ]
       }
     ],
-    "totalPrice": 75000
+    "totalPrice": 75000,
+    "capacityEstimate": {
+      "occupiedVolumeCm3": 100.00,
+      "capacityVolumeCm3": 6000.00,
+      "fillPercentage": 1.67,
+      "complete": true
+    }
   },
   "timestamp": "2026-11-22T17:00:00"
 }
@@ -1765,7 +1864,7 @@ Draft được phép chưa đủ 3 món để autosave trong lúc khách chọn;
 GET /api/gift-boxes
 ```
 
-Danh sách cấu hình/draft đã lưu của user hiện tại. Gọi endpoint này sau khi đăng nhập lại để khôi phục draft; không có thời hạn tự xóa.
+Danh sách draft chưa mua của user hiện tại. Gọi endpoint này sau khi đăng nhập lại để khôi phục draft; draft không có thời hạn tự xóa. Sau khi mua thành công, cấu hình được loại khỏi danh sách này.
 
 **Response (200):** Trả về `ApiResponse<List<GiftBoxResponse>>`.
 
@@ -1777,7 +1876,7 @@ Danh sách cấu hình/draft đã lưu của user hiện tại. Gọi endpoint n
 GET /api/gift-boxes/{id}
 ```
 
-**Response (200):** Trả về `ApiResponse<GiftBoxResponse>`.
+**Response (200):** Trả về `ApiResponse<GiftBoxResponse>` nếu cấu hình vẫn là draft. Cấu hình đã mua trả `404` qua endpoint draft này; xem chi tiết hộp đã mua trong order tương ứng.
 
 ---
 
@@ -1798,9 +1897,23 @@ DELETE /api/gift-boxes/{id}
 }
 ```
 
+Không thể xóa cấu hình đã mua vì order còn tham chiếu cấu hình đó; backend trả `400` để bảo toàn lịch sử.
+
 #### 4.12.6. Thêm/xóa thành phần custom
 
 `POST /api/gift-boxes/{giftBoxId}/components` nhận `{ "productVariantId": "uuid" }`; backend lấy `customComponentType` từ product và từ chối nếu cấu hình đã có thành phần cùng loại. `DELETE /api/gift-boxes/{giftBoxId}/components/{componentType}` xóa lựa chọn theo loại (không thể xóa `BOX`). Ảnh, SKU và giá được trả kèm trong `GiftBoxResponse`.
+
+---
+
+#### 4.12.7. Xóa một món thường khỏi hộp đang gom
+
+```http
+DELETE /api/gift-boxes/{giftBoxId}/items/{itemId}
+```
+
+Cần Bearer token. `itemId` là `id` của phần tử trong `GiftBoxResponse.items[]` (không phải `variantId`). Không có request body. Endpoint chỉ xóa món thường; thành phần như ruy-băng/thiệp phải xóa qua `/components/{componentType}`, còn hộp bắt buộc không thể xóa riêng.
+
+**Response (200):** `ApiResponse<GiftBoxResponse>` với danh sách món đã cập nhật. Trả `404` nếu không tìm thấy draft/món; trả `400` nếu món không thuộc hộp, không phải món thường, hoặc draft không thuộc người dùng hiện tại. Có thể dùng `PUT /api/gift-boxes/{giftBoxId}/items` với `{"items":[]}` để xóa toàn bộ món thường cùng lúc.
 
 ---
 
@@ -1840,23 +1953,188 @@ GET /api/admin/dashboard/stats
 
 #### 4.13.2. Admin Analytics
 
-Tất cả số liệu doanh thu chỉ tính payment có trạng thái `PAID`, theo `paidAt`. `from` và `to` là ngày inclusive; mặc định là 30 ngày gần nhất tính đến hôm nay.
+Tất cả `/api/admin/analytics/**` yêu cầu `Authorization: Bearer <access_token>` của tài khoản có role `ADMIN`. Các request là `GET`, không có body; thành công trả HTTP `200` và dùng wrapper `ApiResponse<T>` như phần ví dụ. Các query `from`/`to` dùng định dạng `YYYY-MM-DD`, tính inclusive; mặc định `to` là hôm nay và `from` là 29 ngày trước đó (tổng cộng 30 ngày). `from` sau `to` trả `400`.
 
-**Tổng quan doanh thu và đơn hàng:**
+Các khoản doanh thu, payment, product sales và customer analytics lọc theo thời điểm thanh toán `paidAt` của payment `PAID`. Riêng `overview.totalOrderCount` và `overview.customerCount` đếm theo `orderedAt`; `overview.averageOrderValue` lấy tổng `order.totalAmount` của paid orders trong kỳ chia cho số paid order.
 
+**Tổng quan — `GET /api/admin/analytics/overview?from=2026-11-01&to=2026-11-30`**
+
+Response `data` có dạng:
+
+```json
+{
+  "from": "2026-11-01",
+  "to": "2026-11-30",
+  "totalRevenue": 12500000.00,
+  "averageOrderValue": 425000.00,
+  "paidOrderCount": 28,
+  "totalOrderCount": 34,
+  "customerCount": 26
+}
 ```
-GET /api/admin/analytics/overview?from=2026-11-01&to=2026-11-28
+
+`totalRevenue` là tổng tiền payment đã thu; `averageOrderValue` dùng tổng giá trị đơn, không phải số tiền đã thu.
+
+**Doanh thu từng ngày — `GET /api/admin/analytics/revenue/daily?from=2026-11-01&to=2026-11-03`**
+
+`data` là danh sách liên tục theo ngày; ngày không có payment được trả với số liệu bằng 0.
+
+```json
+[
+  { "date": "2026-11-01", "revenue": 800000.00, "paymentCount": 2, "paidOrderCount": 2 },
+  { "date": "2026-11-02", "revenue": 0.00, "paymentCount": 0, "paidOrderCount": 0 },
+  { "date": "2026-11-03", "revenue": 1250000.00, "paymentCount": 3, "paidOrderCount": 2 }
+]
 ```
 
-Trả `totalRevenue` (tổng tiền payment đã thu), `averageOrderValue` (trung bình `totalAmount` của các đơn có payment thành công, không phải tiền cọc đã thu), `paidOrderCount`, `totalOrderCount` và `customerCount`.
+**So sánh kỳ — `GET /api/admin/analytics/revenue/comparison?period=MONTH`**
 
-**Doanh thu từng ngày:**
+`period` tùy chọn, nhận `DAY`, `WEEK`, `MONTH`, `YEAR`; mặc định `MONTH`. Giá trị khác trả `400`. `DAY` so hôm nay với cùng thứ tuần trước; `WEEK` so từ thứ Hai đến hôm nay với cùng số ngày tuần trước; `MONTH` so đầu tháng đến hôm nay với đầu tháng trước đến ngày tương ứng (giới hạn theo số ngày của tháng trước); `YEAR` so đầu năm đến hôm nay với đầu năm trước đến ngày tương ứng.
 
+```json
+{
+  "period": "MONTH",
+  "currentFrom": "2026-11-01",
+  "currentTo": "2026-11-30",
+  "previousFrom": "2026-10-01",
+  "previousTo": "2026-10-30",
+  "revenue": 12500000.00,
+  "previousRevenue": 10000000.00,
+  "revenueGrowthPercent": 25.00,
+  "netRevenue": 12500000.00,
+  "grossProfit": 4200000.00,
+  "grossProfitMarginPercent": 33.60,
+  "costCoveragePercent": 100.00,
+  "averageOrderValue": 425000.00,
+  "paidOrderCount": 28
+}
 ```
-GET /api/admin/analytics/revenue/daily?from=2026-11-01&to=2026-11-28
+
+`revenue`/`previousRevenue` là tiền payment `PAID` đã thu; `netRevenue` hiện là tổng `order.subtotal` của đơn có payment PAID trong kỳ, chưa trừ discount/refund vì hệ thống chưa lưu các khoản này. `grossProfit` là `netRevenue` trừ giá vốn snapshot; `grossProfit` là `null` nếu thiếu giá vốn ở bất kỳ dòng hàng/component nào, còn margin là `null` nếu thiếu giá vốn hoặc `netRevenue` bằng 0. `revenueGrowthPercent` là `null` nếu doanh thu kỳ trước bằng 0 nhưng kỳ này lớn hơn 0; nếu cả hai kỳ bằng 0 thì trả 0.
+
+**Doanh thu theo danh mục — `GET /api/admin/analytics/revenue/by-category?from=2026-11-01&to=2026-11-30`**
+
+`data` là mảng `{categoryId, categoryName, revenue, unitsSold}`, sắp theo revenue giảm dần. Chỉ tính item mua trực tiếp qua product variant trong đơn có payment PAID; chưa phân bổ doanh thu hộp custom cho danh mục các component.
+
+```json
+[
+  { "categoryId": "<category-uuid>", "categoryName": "Gấu bông", "revenue": 6200000.00, "unitsSold": 31 },
+  { "categoryId": "<category-uuid>", "categoryName": "Đồ trang trí", "revenue": 1800000.00, "unitsSold": 9 }
+]
 ```
 
-Trả danh sách ngày liên tục; ngày không có giao dịch có `revenue`, `paymentCount`, `paidOrderCount` bằng 0.
+**Doanh thu theo phương thức — `GET /api/admin/analytics/revenue/by-payment-method?from=2026-11-01&to=2026-11-30`**
+
+`data` là mảng `{paymentMethod, revenue, paymentCount, paidOrderCount}`. Bao gồm mọi phương thức hiện được hỗ trợ (`COD`, `ZALOPAY`); phương thức không có giao dịch vẫn xuất hiện với giá trị 0.
+
+```json
+[
+  { "paymentMethod": "COD", "revenue": 7500000.00, "paymentCount": 18, "paidOrderCount": 18 },
+  { "paymentMethod": "ZALOPAY", "revenue": 5000000.00, "paymentCount": 12, "paidOrderCount": 10 }
+]
+```
+
+**Hiệu suất sản phẩm — `GET /api/admin/analytics/products/performance?from=2026-11-01&to=2026-11-30&sortBy=REVENUE&limit=20`**
+
+`sortBy` tùy chọn, nhận `REVENUE` (mặc định), `UNITS_SOLD`, `LOW_PERFORMING`, `CONVERSION`; `limit` mặc định 20, giới hạn 1–100. `sortBy` không hợp lệ hoặc `limit` ngoài khoảng trả `400`. `data` trả median doanh thu/số lượng, tổng giá trị tồn và metrics sản phẩm. Chỉ sản phẩm không ở trạng thái `DISCONTINUED` được xét; median dùng toàn bộ sản phẩm được xét, kể cả sản phẩm chưa bán.
+
+```json
+{
+  "from": "2026-11-01",
+  "to": "2026-11-30",
+  "revenueMedian": 500000.00,
+  "unitsSoldMedian": 4.00,
+  "inventoryValue": 35000000.00,
+  "inventoryCostCoveragePercent": 82.50,
+  "products": [
+    {
+      "productId": "<product-uuid>",
+      "productName": "Gấu bông Teddy",
+      "categoryId": "<category-uuid>",
+      "categoryName": "Gấu bông",
+      "unitsSold": 31,
+      "paidOrderCount": 24,
+      "revenue": 6200000.00,
+      "grossProfit": 2100000.00,
+      "conversionRatePercent": 12.50,
+      "uniqueVisitors": 200,
+      "convertedVisitors": 25,
+      "currentStock": 40,
+      "inventoryValue": 4800000.00,
+      "stockTurnoverRate": 1.0123,
+      "sellThroughRate": 43.66,
+      "performanceSegment": "STARS",
+      "inventoryMetricsEstimated": true
+    }
+  ]
+}
+```
+
+`performanceSegment` là `STARS`, `PREMIUM`, `POTENTIAL` hoặc `UNDERPERFORMERS`, phân loại theo median doanh thu và số lượng bán; sản phẩm không bán được luôn là `UNDERPERFORMERS`. `grossProfit`/`conversionRatePercent` có thể là `null` nếu thiếu cost snapshot/không có visitor. `inventoryValue` chỉ tính variant có `costPrice`; `inventoryCostCoveragePercent` là tỷ lệ lượng tồn đã khai báo giá vốn. `stockTurnoverRate` và `sellThroughRate` là ước tính (response đánh dấu `inventoryMetricsEstimated: true`) vì chưa có inventory movement ledger.
+
+**Customer summary — `GET /api/admin/analytics/customers/summary?from=2026-11-01&to=2026-11-30`**
+
+```json
+{
+  "from": "2026-11-01",
+  "to": "2026-11-30",
+  "newCustomers": 12,
+  "returningCustomers": 16,
+  "previousPeriodCustomers": 20,
+  "retainedCustomers": 8,
+  "retentionRatePercent": 40.00,
+  "averageCustomerLifetimeValue": 1250000.00,
+  "averagePurchaseFrequency": 3.25
+}
+```
+
+New/returning và retention dựa trên khách có payment PAID trong kỳ; kỳ trước có cùng số ngày ngay trước `from`. Retention = khách kỳ trước quay lại kỳ hiện tại / khách kỳ trước; trả `null` nếu kỳ trước không có khách. CLV là tổng `order.totalAmount` trung bình suốt lịch sử của khách có ít nhất một payment PAID; purchase frequency là số paid order trung bình trên mỗi khách trong toàn lịch sử.
+
+**RFM — `GET /api/admin/analytics/customers/rfm?asOf=2026-11-30&limit=100`**
+
+`asOf` mặc định hôm nay; `limit` mặc định 100, giới hạn 1–500; `limit` ngoài khoảng trả `400`. Chỉ gồm khách có paid order. Score R/F/M nằm trong 1–5 và được tính theo percentile tương đối trên tập khách đó; segment là `CHAMPIONS`, `LOYAL_CUSTOMERS`, `AT_RISK`, `LOST_CUSTOMERS`, `POTENTIAL`. Response không chứa tên/email/PII.
+
+```json
+[
+  {
+    "customerId": "<customer-uuid>",
+    "lastPurchaseAt": "2026-11-28T15:20:00",
+    "recencyDays": 2,
+    "frequency": 12,
+    "monetary": 5600000.00,
+    "recencyScore": 5,
+    "frequencyScore": 5,
+    "monetaryScore": 4,
+    "segment": "CHAMPIONS"
+  }
+]
+```
+
+**Ghi nhận lượt xem sản phẩm — public, không cần đăng nhập**
+
+```http
+POST /api/products/{productId}/views
+Content-Type: application/json
+```
+
+Request body bắt buộc `visitorId` (UUID ẩn danh ổn định do FE tạo/lưu):
+
+```json
+{ "visitorId": "<stable-anonymous-visitor-uuid>" }
+```
+
+Response HTTP `200`:
+
+```json
+{
+  "success": true,
+  "message": "Product view recorded",
+  "data": null,
+  "timestamp": "2026-11-30T15:00:00"
+}
+```
+
+Backend lưu tối đa một lượt xem cho mỗi cặp product/visitor/ngày. Để tính conversion, gửi cùng `visitorId` trong body `POST /api/orders` (`{ "addressId": "<address-uuid>", "visitorId": "<stable-anonymous-visitor-uuid>" }`) hoặc `POST /api/gift-boxes/{giftBoxId}/purchase` (`{ "addressId": "<address-uuid>", "quantity": 1, "visitorId": "<stable-anonymous-visitor-uuid>" }`); field `visitorId` là tùy chọn ở hai API đặt hàng.
 
 ---
 
@@ -1913,6 +2191,7 @@ POST /api/admin/products
     {
       "sku": "SM-RED",
       "price": 50000,
+      "costPrice": 28000,
       "stockQuantity": 100,
       "length": 30.0,
       "width": 20.0,
@@ -1932,6 +2211,7 @@ POST /api/admin/products
       },
       "variantPolicy": {
         "isPerishable": false,
+        "isBulky": false,
         "shelfLifeHours": null,
         "returnPolicy": "RETURNABLE",
         "advancePaymentPercent": null
@@ -1980,8 +2260,12 @@ PUT /api/admin/products/{productId}
       "id": "variant-uuid",
       "sku": "NEW-SKU",
       "price": 99000,
+      "costPrice": 54000,
       "stockQuantity": 50,
       "status": "ACTIVE",
+      "variantPolicy": {
+        "isBulky": true
+      },
       "images": [
         {
           "imageUrl": "https://...",
@@ -1996,7 +2280,7 @@ PUT /api/admin/products/{productId}
 }
 ```
 
-Tất cả field đều tùy chọn, chỉ cập nhật field được cung cấp.
+Tất cả field đều tùy chọn, chỉ cập nhật field được cung cấp. `costPrice` là giá vốn một đơn vị, không âm; cập nhật giá vốn chỉ áp dụng cho giao dịch mới, các đơn cũ giữ snapshot. Trong `variants[].variantPolicy`, gửi `isBulky: true` để đánh dấu hàng cồng kềnh; khi update, field bỏ qua hoặc `null` không ghi đè policy hiện tại.
 
 **Trường `variants` (Mới):** Cho phép cập nhật thông tin biến thể (SKU, giá, tồn kho, ảnh, kích thước, chính sách) của sản phẩm đã tồn tại. Mỗi variant trong danh sách phải có `id` để xác định variant cần cập nhật.
 
@@ -2050,7 +2334,7 @@ Xóa một biến thể khỏi sản phẩm, đồng thời xóa các liên kế
 PUT /api/admin/variants/{variantId}
 ```
 
-Cập nhật thông tin của một biến thể độc lập (SKU, giá, tồn kho, kích thước, trọng lượng, trạng thái, option values, ảnh, gift box detail, policy).
+Cập nhật thông tin của một biến thể độc lập (SKU, giá, tồn kho, kích thước, trọng lượng, trạng thái, option values, ảnh, gift box detail, policy). Để đánh dấu hàng cồng kềnh, gửi `variantPolicy.isBulky: true`; field bị bỏ qua hoặc `null` không ghi đè policy hiện tại.
 
 **Request Body:**
 
@@ -2058,6 +2342,7 @@ Cập nhật thông tin của một biến thể độc lập (SKU, giá, tồn 
 {
   "sku": "NEW-SKU",
   "price": 99000,
+  "costPrice": 54000,
   "stockQuantity": 50,
   "length": 30.0,
   "width": 20.0,
@@ -2077,6 +2362,7 @@ Cập nhật thông tin của một biến thể độc lập (SKU, giá, tồn 
   },
   "variantPolicy": {
     "isPerishable": false,
+    "isBulky": false,
     "shelfLifeHours": null,
     "returnPolicy": "RETURNABLE",
     "advancePaymentPercent": null
@@ -2244,17 +2530,17 @@ GET /api/admin/orders
         "userEmail": "user@example.com",
         "userFullName": "John Doe",
         "subtotal": 100000,
-        "shippingFee": 30000,
-        "totalAmount": 130000,
+        "shippingFee": 35000,
+        "totalAmount": 135000,
         "status": "PENDING_CONFIRMATION",
         "orderedAt": "2026-11-22T17:00:00",
         "address": {
           "id": "uuid",
           "recipientName": "John Doe",
           "phone": "0839003848",
-          "addressLine": "123 Đường ABC",
-          "ward": "Phường 1",
-          "district": "Quận 1",
+          "addressLine": "12 Đường Nguyễn Huệ, số nhà 12",
+          "ward": "Phường Thủ Dầu Một",
+          "district": null,
           "city": "TP. Hồ Chí Minh"
         },
         "items": [

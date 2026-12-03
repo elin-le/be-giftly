@@ -62,6 +62,7 @@ public class BundleOptionService {
                     null,
                     variant.getId(),
                     false,
+                    false,
                     null,
                     null,
                     null
@@ -72,6 +73,7 @@ public class BundleOptionService {
                 policy.getId(),
                 variant.getId(),
                 policy.getIsPerishable(),
+                policy.getIsBulky(),
                 policy.getShelfLifeHours(),
                 policy.getReturnPolicy(),
                 policy.getAdvancePaymentPercent()

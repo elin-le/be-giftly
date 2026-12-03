@@ -29,6 +29,10 @@ public class ProductVariantPolicy {
     @Column(name = "is_perishable")
     private Boolean isPerishable;
 
+    @Column(name = "is_bulky", nullable = false)
+    @Builder.Default
+    private Boolean isBulky = false;
+
     @Column(name = "shelf_life_hours")
     private Integer shelfLifeHours;
 

@@ -8,6 +8,7 @@ import elin.le.giftly.product.entity.Product;
 import elin.le.giftly.product.entity.ProductOption;
 import elin.le.giftly.product.entity.ProductOptionValue;
 import elin.le.giftly.product.entity.ProductVariant;
+import elin.le.giftly.product.entity.ProductVariantPolicy;
 import elin.le.giftly.product.repository.ProductOptionRepository;
 import elin.le.giftly.product.repository.ProductOptionValueRepository;
 import elin.le.giftly.product.repository.ProductRepository;
@@ -118,6 +119,7 @@ public class ProductOptionService {
 
         // Calculate final price: base price + sum of option value price adjustments
         BigDecimal finalPrice = calculateFinalPrice(variant);
+        ProductVariantPolicy policy = variant.getVariantPolicy();
 
         return new ProductResponse.VariantResponse(
                 variant.getId(),
@@ -132,6 +134,9 @@ public class ProductOptionService {
                 variant.getWeight(),
                 variant.getWeightUnit(),
                 variant.getStatus() != null ? variant.getStatus().name() : null,
+                policy != null && Boolean.TRUE.equals(policy.getIsPerishable()),
+                policy != null && Boolean.TRUE.equals(policy.getIsBulky()),
+                policy != null ? policy.getReturnPolicy() : null,
                 images,
                 optionValues
         );

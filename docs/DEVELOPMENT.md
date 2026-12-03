@@ -87,9 +87,11 @@ elin.le.giftly.<module>/
   ```java
   public record CreateOrderRequest(
       @NotNull UUID addressId,
-      @NotNull @Positive BigDecimal shippingFee
+      UUID visitorId
   ) {}
   ```
+
+  `visitorId` is optional and used for analytics attribution. Shipping fees are calculated by the backend from item policies and the selected address; clients must not include `shippingFee` in this request.
 
 - **Response DTOs** use Java `record` types or classes with constructors:
   ```java

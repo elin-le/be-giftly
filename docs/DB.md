@@ -2,7 +2,7 @@
 
 ## Tổng quan
 
-Database sử dụng **PostgreSQL 15+** với **27 bảng** chính, chia thành các module:
+Database sử dụng **PostgreSQL 15+** với **31 bảng** chính sau migration V26, chia thành các module:
 
 > **Primary keys:** UUID · **Naming:** `snake_case`
 > **Companion file:** `Giftly_Database.sql` (tạo schema mới, không chạy trên database đang có dữ liệu)
@@ -10,6 +10,7 @@ Database sử dụng **PostgreSQL 15+** với **27 bảng** chính, chia thành 
 | Module | Bảng |
 |--------|------|
 | User & Auth | `user`, `role`, `user_role`, `address` |
+| Administrative Directory | `administrative_data_metadata`, `administrative_province`, `administrative_commune` |
 | Catalog | `category`, `product`, `product_image` |
 | Options & Variants | `product_option`, `product_option_value`, `product_variant`, `product_variant_option_value` |
 | Variant Details | `gift_box_variant_detail`, `product_variant_policy` |
@@ -18,9 +19,10 @@ Database sử dụng **PostgreSQL 15+** với **27 bảng** chính, chia thành 
 | Cart | `cart`, `cart_item`, `cart_item_option_selection` |
 | Order | `order`, `order_item`, `order_item_component` |
 | Payment | `payment` |
+| Analytics | `product_view_event` |
 | Review | `review`, `review_image` |
 
-**Tổng cộng 27 bảng** (tính cả user, role, user_role, address, category, product, product_image, product_option, product_option_value, product_variant, product_variant_option_value, gift_box_variant_detail, product_variant_policy, bundle_component, bundle_option_group, bundle_option, gift_box_config, gift_box_config_item, cart, cart_item, cart_item_option_selection, order, order_item, order_item_component, payment, review, review_image).
+**Tổng cộng 31 bảng** sau V26; V26 thêm ba bảng danh mục hành chính, còn các thay đổi của V25 dùng thêm cột/snapshot và `product_view_event`.
 
 ---
 
@@ -78,10 +80,26 @@ Database sử dụng **PostgreSQL 15+** với **27 bảng** chính, chia thành 
 | `ward` | VARCHAR(100) | NULLABLE | Phường/Xã |
 | `district` | VARCHAR(100) | NULLABLE | Quận/Huyện |
 | `city` | VARCHAR(100) | NULLABLE | Thành phố |
+| `province_code` | VARCHAR(2) | NULLABLE | Mã tỉnh/thành sau sáp nhập (V26) |
+| `commune_code` | VARCHAR(5) | NULLABLE | Mã xã/phường/đặc khu sau sáp nhập (V26) |
 | `is_default` | BOOLEAN | DEFAULT FALSE | Địa chỉ mặc định |
 
 **Indexes:**
 - `idx_address_user` ON `address`(user_id)
+- `idx_address_province_code` ON `address`(province_code)
+- `idx_address_commune_code` ON `address`(commune_code)
+
+Địa chỉ mới có thể gửi cả `province_code` và `commune_code`; API xác thực cặp mã qua danh mục, tên được lưu snapshot vào `city`/`ward`. Hai cột mã nullable và không có FK để giữ địa chỉ legacy.
+
+### Danh mục hành chính (V26)
+
+| Bảng | Cột chính | Mô tả |
+|---|---|---|
+| `administrative_data_metadata` | `id`, `data_version`, `data_through` | Version và mốc dữ liệu nguồn |
+| `administrative_province` | `code`, `name`, `full_name`, `unit_type` | Tỉnh/thành hiện hành |
+| `administrative_commune` | `code`, `province_code`, `name`, `unit_type`, `postal_code` | Xã/phường/đặc khu, có FK nội bộ về tỉnh/thành |
+
+Nguồn JSON nằm trong `src/main/resources/administrative-data/`; ApplicationRunner nạp danh mục sau khi ứng dụng khởi động, không ghi vào bảng địa chỉ.
 
 ---
 
@@ -204,6 +222,7 @@ Mỗi tổ hợp có thể mua có SKU, price, stock, dimensions, weight và sta
 | `product_id` | UUID | NOT NULL, **FK** → `product(id)` | Sản phẩm cha |
 | `sku` | VARCHAR(255) | NOT NULL, UNIQUE | Mã SKU duy nhất |
 | `price` | NUMERIC(19,2) | NOT NULL | Giá bán |
+| `cost_price` | NUMERIC(19,2) | NULLABLE | Giá vốn hiện tại do admin khai báo; dùng định giá tồn kho và snapshot vào đơn mới |
 | `stock_quantity` | INTEGER | NOT NULL, DEFAULT 0 | Số lượng tồn kho |
 | `length` | DOUBLE PRECISION | NULLABLE | Chiều dài vật lý **bên ngoài** |
 | `width` | DOUBLE PRECISION | NULLABLE | Chiều rộng vật lý **bên ngoài** |
@@ -217,6 +236,8 @@ Mỗi tổ hợp có thể mua có SKU, price, stock, dimensions, weight và sta
 - `idx_product_variant_product` ON `product_variant`(product_id)
 - `idx_product_variant_sku` ON `product_variant`(sku)
 - `idx_product_variant_status` ON `product_variant`(status)
+
+Migration V25 thêm `cost_price` cùng `unit_cost_snapshot` trên `order_item` và `order_item_component`; đơn cũ không được backfill vì không có giá vốn lịch sử đáng tin cậy.
 
 **One-to-One relationships:**
 - `gift_box_variant_detail` — Chi tiết hộp quà (kích thước lòng, tải trọng)
@@ -272,6 +293,7 @@ Lưu chính sách cho mỗi Variant có thể bán: hoa và trái cây tươi c�
 | `id` | UUID | **PK**, DEFAULT gen_random_uuid() | ID |
 | `product_variant_id` | UUID | NOT NULL, UNIQUE, **FK** → `product_variant(id)` | Variant áp dụng |
 | `is_perishable` | BOOLEAN | DEFAULT FALSE | Có dễ hỏng không |
+| `is_bulky` | BOOLEAN | NOT NULL, DEFAULT FALSE (V26) | Cồng kềnh/khó vận chuyển; áp phí xử lý đặc biệt |
 | `shelf_life_hours` | INTEGER | NULLABLE | Thời gian sử dụng dự kiến (giờ) |
 | `return_policy` | VARCHAR(20) | NULLABLE, ENUM(ReturnPolicy) | Chính sách: `RETURNABLE`, `NO_RETURN` |
 | `advance_payment_percent` | NUMERIC(5,2) | NULLABLE | Tỷ lệ đặt cọc (%) |
@@ -291,6 +313,8 @@ Lưu chính sách cho mỗi Variant có thể bán: hoa và trái cây tươi c�
 - Ví dụ: Custom Box 1.000.000 VND có thành phần yêu cầu đặt cọc 50% → cần thanh toán trước 500.000 VND.
 
 > Các quy tắc tổng hợp này được thực hiện bởi checkout service. Schema lưu các snapshot và số tiền tính toán; không tự động tính toán.
+
+Phí giao hàng được tính ở backend: 50.000 VND nếu order có hàng cồng kềnh, dễ hỏng hoặc không đổi trả; nếu không là 35.000 VND. Hàng dễ hỏng/không đổi trả bị giới hạn tới địa chỉ có tỉnh/thành mã `79` (toàn địa giới TP. Hồ Chí Minh sau sáp nhập).
 
 ---
 
@@ -537,6 +561,7 @@ Khi checkout, snapshot `is_perishable`, `shelf_life_hours`, `return_policy` và 
 | `required_advance_amount` | NUMERIC(19,2) | NULLABLE | Tiền đặt cọc cần thanh toán |
 | `status` | VARCHAR(20) | NOT NULL, ENUM(OrderStatus) | Trạng thái đơn hàng |
 | `ordered_at` | TIMESTAMP | NOT NULL | Thời gian đặt hàng |
+| `visitor_id` | UUID | NULLABLE | Visitor ID ẩn danh do FE gửi để attribution analytics (V25) |
 
 **OrderStatus enum:**
 - `PENDING_CONFIRMATION` → `CONFIRMED` → `PROCESSING` → `PACKAGING` → `READY_TO_SHIP` → `SHIPPING` → `DELIVERED` → `COMPLETED`
@@ -563,6 +588,7 @@ Khi checkout, snapshot `is_perishable`, `shelf_life_hours`, `return_policy` và 
 | `sku_snapshot` | VARCHAR(255) | NULLABLE | SKU tại thời điểm đặt |
 | `variant_snapshot` | JSONB | NULLABLE | Thông tin Variant tại thời điểm đặt |
 | `unit_price` | NUMERIC(19,2) | NOT NULL | Giá đơn tại thời điểm đặt |
+| `unit_cost_snapshot` | NUMERIC(19,2) | NULLABLE | Giá vốn snapshot; NULL nếu chưa cấu hình hoặc order lịch sử (V25) |
 | `quantity` | INTEGER | NOT NULL | Số lượng |
 | `subtotal` | NUMERIC(19,2) | NOT NULL | Thành tiền |
 | `is_perishable_snapshot` | BOOLEAN | NULLABLE | Dễ hỏng tại thời điểm đặt |
@@ -601,6 +627,7 @@ Lưu mọi thành phần của Gift Set hoặc Custom Box đã mua: vai trò, th
 | `variant_snapshot` | JSONB | NULLABLE | Thông tin Variant tại thời điểm đặt |
 | `quantity` | INTEGER | NULLABLE | Số lượng |
 | `unit_price` | NUMERIC(19,2) | NULLABLE | Giá đơn |
+| `unit_cost_snapshot` | NUMERIC(19,2) | NULLABLE | Giá vốn snapshot (V25) |
 | `is_complimentary` | BOOLEAN | NULLABLE | Miễn phí hay không |
 | `message_text` | TEXT | NULLABLE | Nội dung thiệp |
 | `message_rendering_method` | VARCHAR(20) | NULLABLE, ENUM(MessageRenderingMethod) | `HANDWRITTEN` hoặc `PRINTED` |
@@ -720,6 +747,24 @@ Không có trạng thái kiểm duyệt: đánh giá hợp lệ được đăng 
 | `secure_url` | VARCHAR(500) | NOT NULL | URL ảnh bảo mật |
 | `public_id` | VARCHAR(255) | NULLABLE | Public ID (Cloudinary) |
 | `created_at` | TIMESTAMP | NOT NULL, DEFAULT CURRENT_TIMESTAMP | Thời gian tạo |
+
+---
+
+## 11. Product Analytics Module
+
+### `product_view_event`
+
+Lưu lượt xem pseudonymous để tính conversion. Mỗi visitor/product chỉ được ghi nhận một lần mỗi ngày; FE gửi visitor UUID ổn định trong view request và tùy chọn gửi lại khi tạo order.
+
+| Cột | Kiểu | Ràng buộc | Mô tả |
+|-----|------|-----------|-------|
+| `id` | UUID | **PK** | ID event |
+| `product_id` | UUID | NOT NULL, **FK** → `product(id)` | Product được xem |
+| `visitor_id` | UUID | NOT NULL | Visitor pseudonymous do client cung cấp |
+| `viewed_on` | DATE | NOT NULL | Ngày xem |
+| `viewed_at` | TIMESTAMP | NOT NULL | Thời điểm ghi nhận |
+
+Unique `(product_id, visitor_id, viewed_on)` deduplicate event trong ngày. `V25__add_analytics_data.sql` cũng bổ sung `product_variant.cost_price`, cost snapshots trên order tables và `order.visitor_id`. Cost lịch sử không được backfill; stock turnover/sell-through chỉ ước tính do chưa có inventory ledger.
 
 ---
 
@@ -853,6 +898,8 @@ erDiagram
 | `idx_review_product` | `review` | product_id | B-tree |
 | `idx_review_user` | `review` | user_id | B-tree |
 | `idx_review_variant` | `review` | product_variant_id | B-tree |
+| `idx_product_view_event_product_date` | `product_view_event` | product_id, viewed_on | B-tree |
+| `idx_order_visitor_id` | `order` | visitor_id | B-tree |
 
 ---
 

@@ -50,11 +50,15 @@ public interface ProductMapper {
                             ? toImageResponseList(v.getImages()) : List.of();
                     List<ProductResponse.OptionValueInfo> optionValues = toOptionValueInfoList(v);
                     BigDecimal finalPrice = calculateFinalPrice(v);
+                    var policy = v.getVariantPolicy();
                     return new ProductResponse.VariantResponse(
                             v.getId(), v.getSku(), v.getPrice(), finalPrice, v.getStockQuantity(),
                             v.getLength(), v.getWidth(), v.getHeight(), v.getDimensionUnit(),
                             v.getWeight(), v.getWeightUnit(),
                             v.getStatus() != null ? v.getStatus().name() : null,
+                            policy != null && Boolean.TRUE.equals(policy.getIsPerishable()),
+                            policy != null && Boolean.TRUE.equals(policy.getIsBulky()),
+                            policy != null ? policy.getReturnPolicy() : null,
                             variantImages, optionValues
                     );
                 }).toList() : List.of();

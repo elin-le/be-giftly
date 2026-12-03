@@ -28,6 +28,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -42,6 +43,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -67,6 +69,8 @@ class OrderServiceGiftBoxTest {
     private UserRepository userRepository;
     @Mock
     private AddressRepository addressRepository;
+    @Spy
+    private DeliveryFeeService deliveryFeeService;
     @InjectMocks
     private OrderService orderService;
 
@@ -81,6 +85,7 @@ class OrderServiceGiftBoxTest {
         UUID configId = UUID.randomUUID();
         UUID addressId = UUID.randomUUID();
         UUID orderId = UUID.randomUUID();
+        UUID visitorId = UUID.randomUUID();
         String email = "giftbox-buyer@example.test";
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(email, "password"));
@@ -119,12 +124,19 @@ class OrderServiceGiftBoxTest {
         when(orderRepository.findById(orderId)).thenAnswer(invocation -> Optional.ofNullable(savedOrder.get()));
         when(orderItemRepository.findByOrderId(orderId)).thenAnswer(invocation -> savedOrder.get().getItems());
 
-        OrderResponse response = orderService.createGiftBoxOrder(configId, new PurchaseGiftBoxRequest(addressId, 2));
+        OrderResponse response = orderService.createGiftBoxOrder(
+                configId, new PurchaseGiftBoxRequest(addressId, 2, visitorId));
 
         assertEquals(new BigDecimal("270.00"), response.subtotal());
+        assertEquals(new BigDecimal("35000"), response.shippingFee());
+        assertEquals(new BigDecimal("35270.00"), response.totalAmount());
         assertEquals(1, response.items().size());
         assertEquals(configId, response.items().getFirst().giftBoxConfigId());
         assertEquals(5, response.items().getFirst().components().size());
+        assertEquals(visitorId, savedOrder.get().getVisitorId());
+        assertNotNull(config.getPurchasedAt());
+        assertEquals(0, new BigDecimal("50.00").compareTo(savedOrder.get().getItems().getFirst()
+                .getComponents().getFirst().getUnitCostSnapshot()));
         variants.values().forEach(variant -> assertEquals(8, variant.getStockQuantity()));
         verifyNoInteractions(cartRepository, cartItemRepository);
 
@@ -155,6 +167,7 @@ class OrderServiceGiftBoxTest {
                 .product(product)
                 .sku(name.replace(' ', '-').toUpperCase())
                 .price(new BigDecimal(price))
+                .costPrice(new BigDecimal(price).multiply(new BigDecimal("0.5")))
                 .stockQuantity(10)
                 .status(VariantStatus.AVAILABLE)
                 .build();

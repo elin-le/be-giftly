@@ -10,8 +10,16 @@ public record GiftBoxResponse(
         BoxProductResponse boxProduct,
         List<ComponentResponse> components,
         List<GiftBoxItemResponse> items,
-        BigDecimal totalPrice
+        BigDecimal totalPrice,
+        CapacityEstimateResponse capacityEstimate
 ) {
+    public record CapacityEstimateResponse(
+            BigDecimal occupiedVolumeCm3,
+            BigDecimal capacityVolumeCm3,
+            BigDecimal fillPercentage,
+            boolean complete
+    ) {}
+
     public record BoxProductResponse(
             UUID variantId,
             String name,

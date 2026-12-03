@@ -158,8 +158,12 @@ public class AdminOrderService {
             order.getAddress().getAddressLine(),
             order.getAddress().getWard(),
             order.getAddress().getDistrict(),
-            order.getAddress().getCity()
-        );
+            order.getAddress().getCity(),
+            order.getAddress().getProvinceCode(),
+            order.getAddress().getCity(),
+            order.getAddress().getCommuneCode(),
+            order.getAddress().getWard()
+    );
 
         return new AdminOrderResponse(
             order.getId(),

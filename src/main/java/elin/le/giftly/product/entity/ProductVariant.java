@@ -34,6 +34,9 @@ public class ProductVariant {
     @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal price;
 
+    @Column(name = "cost_price", precision = 19, scale = 2)
+    private BigDecimal costPrice;
+
     @Column(name = "stock_quantity", nullable = false)
     private Integer stockQuantity;
 
