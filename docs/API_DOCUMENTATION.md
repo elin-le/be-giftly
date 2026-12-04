@@ -974,7 +974,7 @@ GET /api/bundles/variants/{variantId}/gift-box-detail
 PUT /api/gift-boxes/{giftBoxId}/items
 ```
 
-Gửi toàn bộ danh sách món thường đang chọn; request này thay thế các món thường hiện có trong cấu hình, nhưng giữ nguyên hộp và các component đã chọn. Đây là cấu hình hộp quà riêng, không phải cart. Có thể lưu draft chưa đủ 3 món; mức tối thiểu 3 món không phải phụ kiện/thiệp được kiểm tra khi mua. Mỗi món cần là variant đang bán, đủ tồn kho, đủ điều kiện custom box và vừa sức chứa/khối lượng hộp. Thành phần như hộp, ruy-băng, giấy gói, thiệp được lưu qua API components riêng và tối đa một component cho mỗi loại.
+Gửi toàn bộ danh sách món thường đang chọn; request này thay thế các món thường hiện có trong cấu hình, nhưng giữ nguyên hộp và các component đã chọn. Đây là cấu hình hộp quà riêng, không phải cart; không yêu cầu số món tối thiểu khi lưu hoặc mua. Mỗi món cần là variant đang bán, đủ tồn kho, đủ điều kiện custom box và vừa sức chứa/khối lượng hộp. Thành phần như hộp, ruy-băng, giấy gói, thiệp được lưu qua API components riêng và tối đa một component cho mỗi loại.
 
 **Request Body:**
 
@@ -1013,7 +1013,7 @@ POST /api/gift-boxes/{giftBoxId}/purchase
 }
 ```
 
-`visitorId` tùy chọn; gửi cùng ID mà FE dùng để ghi nhận lượt xem nếu muốn đo conversion. Endpoint tạo đơn trực tiếp từ cấu hình hộp đã lưu, độc lập với cart và không thêm/xóa cart item. Backend kiểm tra quyền sở hữu cấu hình, hộp và các component bắt buộc, số lượng tối thiểu/tối đa, tồn kho, khối lượng và kích thước; hộp phải có ít nhất 3 món không phải phụ kiện/thiệp.
+`visitorId` tùy chọn; gửi cùng ID mà FE dùng để ghi nhận lượt xem nếu muốn đo conversion. Endpoint tạo đơn trực tiếp từ cấu hình hộp đã lưu, độc lập với cart và không thêm/xóa cart item. Backend kiểm tra quyền sở hữu cấu hình, hộp và các component đã chọn, số lượng hộp, tồn kho, khối lượng và kích thước; không yêu cầu số món thường tối thiểu.
 
 Sau khi tạo order thành công, cấu hình được đánh dấu đã mua và không còn xuất hiện trong danh sách draft; không thể mua hoặc chỉnh sửa cấu hình đó lần nữa. Backend vẫn giữ cấu hình cùng item để bảo toàn quan hệ lịch sử, còn order chứa snapshot riêng của từng thành phần. Nếu tạo order thất bại, cấu hình vẫn là draft.
 
@@ -1208,6 +1208,19 @@ GET /api/orders
 |---|---|---|---|
 | `cursor` | String | Không | Con trỏ phân trang |
 | `pageSize` | int | Không | Số lượng (mặc định 20) |
+| `keyword` | String | Không | Tìm gần đúng, không phân biệt hoa/thường trong tên sản phẩm và tên hộp/thành phần hộp custom đã lưu tại thời điểm đặt hàng |
+| `date` | `YYYY-MM-DD` | Không | Lọc đúng một ngày (bao gồm cả ngày đó) |
+| `fromDate`, `toDate` | `YYYY-MM-DD` | Không | Khoảng ngày; mỗi đầu mút tùy chọn và đều được tính bao gồm |
+| `amount` | decimal | Không | Lọc đúng tổng tiền đơn (`totalAmount`, gồm phí giao hàng) |
+| `minAmount`, `maxAmount` | decimal | Không | Khoảng tổng tiền, hai biên bao gồm; mỗi đầu mút tùy chọn |
+
+`date` không được kết hợp với `fromDate`/`toDate`; `amount` không được kết hợp với `minAmount`/`maxAmount`. `fromDate` phải không muộn hơn `toDate`, `minAmount` không lớn hơn `maxAmount`, và giá trị tiền không được âm; request sai trả `400`. Search/date/amount có thể kết hợp với nhau và với cursor pagination; mọi kết quả luôn giới hạn theo user đăng nhập. Tên được tìm từ snapshot trong order nên không đổi khi catalog được đổi tên.
+
+Ví dụ kết hợp tìm sản phẩm/hộp, lọc khoảng ngày và khoảng tiền:
+
+```http
+GET /api/orders?keyword=G%E1%BA%A5u%20b%C3%B4ng&fromDate=2026-11-01&toDate=2026-11-30&minAmount=100000&maxAmount=500000&pageSize=20
+```
 
 **Response (200):**
 
@@ -1852,7 +1865,7 @@ Thay thế hộp, toàn bộ component và toàn bộ món thường trong draft
 }
 ```
 
-Draft được phép chưa đủ 3 món để autosave trong lúc khách chọn; số lượng tối thiểu 3 món không phải phụ kiện/thiệp chỉ bắt buộc khi mua. Mỗi loại component chỉ nhận một lựa chọn. Backend kiểm tra variant đang bán, eligibility, tồn kho, sức chứa và khối lượng; request không hợp lệ sẽ rollback, giữ nguyên cấu hình trước đó.
+Draft được phép lưu với bất kỳ số lượng món thường nào, kể cả danh sách rỗng; không có số món tối thiểu khi mua. Mỗi loại component chỉ nhận một lựa chọn. Backend kiểm tra variant đang bán, eligibility, tồn kho, sức chứa và khối lượng; request không hợp lệ sẽ rollback, giữ nguyên cấu hình trước đó.
 
 **Response (200):** Trả `ApiResponse<GiftBoxResponse>` với cùng `id` và cấu hình mới đã lưu.
 

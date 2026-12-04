@@ -32,16 +32,18 @@ import elin.le.giftly.user.repository.AddressRepository;
 import elin.le.giftly.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.DateTimeException;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -271,21 +273,46 @@ public class OrderService {
     }
 
     @Transactional(readOnly = true)
-    public PaginatedOrdersResponse getMyOrders(String cursor, int pageSize) {
+    public PaginatedOrdersResponse getMyOrders(
+            String cursor,
+            int pageSize,
+            String keyword,
+            LocalDate date,
+            LocalDate fromDate,
+            LocalDate toDate,
+            BigDecimal amount,
+            BigDecimal minAmount,
+            BigDecimal maxAmount) {
+        validateOrderFilters(date, fromDate, toDate, amount, minAmount, maxAmount);
         String email = SecurityContextHolder.getContext().getAuthentication().getName();
         UUID userId = getCurrentUserId(email);
 
         int limit = (pageSize > 0 ? pageSize : DEFAULT_PAGE_SIZE) + 1;
-        PageRequest pageRequest = PageRequest.of(0, limit, Sort.by(Sort.Direction.DESC, "orderedAt"));
-
-        List<Order> orders;
-
-        if (cursor != null && !cursor.isEmpty()) {
-            LocalDateTime cursorTime = LocalDateTime.parse(cursor);
-            orders = orderRepository.findByUserIdAndOrderedAtBefore(userId, cursorTime, limit);
-        } else {
-            orders = orderRepository.findTopByUserId(userId, pageRequest);
+        LocalDate filterFrom = date != null ? date : fromDate;
+        LocalDate filterTo = date != null ? date : toDate;
+        LocalDateTime from = filterFrom == null ? null : filterFrom.atStartOfDay();
+        LocalDateTime toExclusive = null;
+        if (filterTo != null) {
+            try {
+                toExclusive = filterTo.plusDays(1).atStartOfDay();
+            } catch (DateTimeException exception) {
+                throw new BadRequestException("toDate is outside the supported date range");
+            }
         }
+        String normalizedKeyword = keyword == null || keyword.isBlank()
+                ? "%"
+                : "%" + keyword.trim().toLowerCase(Locale.ROOT) + "%";
+        LocalDateTime cursorTime = parseOrderCursor(cursor);
+        List<Order> orders = orderRepository.findMyOrders(
+                userId,
+                normalizedKeyword,
+                from,
+                toExclusive,
+                amount,
+                minAmount,
+                maxAmount,
+                cursorTime,
+                PageRequest.of(0, limit));
 
         boolean hasMore = orders.size() > limit - 1;
         List<Order> pagedOrders = hasMore ? orders.subList(0, limit - 1) : orders;
@@ -300,6 +327,45 @@ public class OrderService {
         }
 
         return new PaginatedOrdersResponse(orderResponses, nextCursor, hasMore, pagedOrders.size());
+    }
+
+    private void validateOrderFilters(
+            LocalDate date,
+            LocalDate fromDate,
+            LocalDate toDate,
+            BigDecimal amount,
+            BigDecimal minAmount,
+            BigDecimal maxAmount) {
+        if (date != null && (fromDate != null || toDate != null)) {
+            throw new BadRequestException("Use either date or fromDate/toDate, not both");
+        }
+        if (fromDate != null && toDate != null && fromDate.isAfter(toDate)) {
+            throw new BadRequestException("fromDate must be on or before toDate");
+        }
+        if (amount != null && (minAmount != null || maxAmount != null)) {
+            throw new BadRequestException("Use either amount or minAmount/maxAmount, not both");
+        }
+        if (isNegative(amount) || isNegative(minAmount) || isNegative(maxAmount)) {
+            throw new BadRequestException("Order amount filters must not be negative");
+        }
+        if (minAmount != null && maxAmount != null && minAmount.compareTo(maxAmount) > 0) {
+            throw new BadRequestException("minAmount must be less than or equal to maxAmount");
+        }
+    }
+
+    private boolean isNegative(BigDecimal amount) {
+        return amount != null && amount.signum() < 0;
+    }
+
+    private LocalDateTime parseOrderCursor(String cursor) {
+        if (cursor == null || cursor.isBlank()) {
+            return null;
+        }
+        try {
+            return LocalDateTime.parse(cursor);
+        } catch (DateTimeException exception) {
+            throw new BadRequestException("cursor must be a valid ISO-8601 local date-time");
+        }
     }
 
     @Transactional(readOnly = true)

@@ -71,14 +71,26 @@ class GiftBoxPurchaseValidatorTest {
     }
 
     @Test
-    void excludesGreetingCardFromTheThreeRequiredContents() {
+    void allowsPurchaseWithFewerThanThreeNonAccessoryContents() {
         setItems(List.of(
                 item(boxId, 1, CustomComponentType.BOX),
                 item(firstContentId, 1, null),
-                item(secondContentId, 1, null),
                 item(cardId, 1, CustomComponentType.GREETING_CARD)));
 
-        assertThrows(BadRequestException.class, () -> validator.validate(configId, userId, 1));
+        GiftBoxPurchaseValidator.ValidatedGiftBox validated = validator.validate(configId, userId, 1);
+
+        assertEquals(new BigDecimal("115.00"), validated.unitPrice());
+        assertEquals(3, validated.items().size());
+    }
+
+    @Test
+    void allowsPurchaseWithNoRegularContents() {
+        setItems(List.of(item(boxId, 1, CustomComponentType.BOX)));
+
+        GiftBoxPurchaseValidator.ValidatedGiftBox validated = validator.validate(configId, userId, 1);
+
+        assertEquals(new BigDecimal("100.00"), validated.unitPrice());
+        assertEquals(1, validated.items().size());
     }
 
     @Test
