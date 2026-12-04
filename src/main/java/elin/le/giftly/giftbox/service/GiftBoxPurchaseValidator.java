@@ -30,21 +30,19 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class GiftBoxPurchaseValidator {
 
-    private static final int MIN_CONTENT_QUANTITY = 3;
-
     private final GiftBoxConfigRepository giftBoxConfigRepository;
     private final GiftBoxConfigItemRepository giftBoxConfigItemRepository;
     private final ProductVariantRepository productVariantRepository;
 
     public ValidatedGiftBox validate(UUID configId, UUID userId, int boxQuantity) {
-        return validate(configId, userId, boxQuantity, true);
+        return validateConfig(configId, userId, boxQuantity);
     }
 
     public ValidatedGiftBox validateForSave(UUID configId, UUID userId) {
-        return validate(configId, userId, 1, false);
+        return validateConfig(configId, userId, 1);
     }
 
-    private ValidatedGiftBox validate(UUID configId, UUID userId, int boxQuantity, boolean enforceMinimumContent) {
+    private ValidatedGiftBox validateConfig(UUID configId, UUID userId, int boxQuantity) {
         if (boxQuantity < 1) {
             throw new BadRequestException("Gift box quantity must be at least 1");
         }
@@ -63,7 +61,6 @@ public class GiftBoxPurchaseValidator {
         EnumSet<CustomComponentType> componentTypes = EnumSet.noneOf(CustomComponentType.class);
         Map<UUID, Long> stockRequirements = new HashMap<>();
         int boxCount = 0;
-        long contentQuantity = 0;
         BigDecimal unitPrice = BigDecimal.ZERO;
         ProductVariant boxVariant = null;
 
@@ -96,9 +93,6 @@ public class GiftBoxPurchaseValidator {
                 }
             } else {
                 validateContentVariant(variant);
-                if (!isAccessory(variant)) {
-                    contentQuantity += item.getQuantity();
-                }
             }
 
             long requiredStock = (long) item.getQuantity() * boxQuantity;
@@ -111,9 +105,6 @@ public class GiftBoxPurchaseValidator {
 
         if (boxCount != 1) {
             throw new BadRequestException("A custom gift box must contain exactly one box");
-        }
-        if (enforceMinimumContent && contentQuantity < MIN_CONTENT_QUANTITY) {
-            throw new BadRequestException("A custom gift box requires at least 3 non-accessory items");
         }
         validateStock(stockRequirements);
         validateBoxCapacity(boxVariant, items);

@@ -13,6 +13,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.UUID;
 
 @RestController
@@ -33,13 +35,28 @@ public class OrderController {
     }
 
     @GetMapping
-    @Operation(summary = "Get my orders", description = "Retrieve the current user's order history with cursor-based pagination")
+    @Operation(summary = "Get my orders", description = "Retrieve the current user's order history with search, filters, and cursor-based pagination")
     public ResponseEntity<ApiResponse<PaginatedOrdersResponse>> getMyOrders(
             @Parameter(description = "Cursor for pagination")
             @RequestParam(required = false) String cursor,
             @Parameter(description = "Number of items per page (default 20)")
-            @RequestParam(defaultValue = "20") int pageSize) {
-        PaginatedOrdersResponse orders = orderService.getMyOrders(cursor, pageSize);
+            @RequestParam(defaultValue = "20") int pageSize,
+            @Parameter(description = "Partial, case-insensitive search across product and gift-box names")
+            @RequestParam(required = false) String keyword,
+            @Parameter(description = "Exact order date, inclusive; format YYYY-MM-DD")
+            @RequestParam(required = false) LocalDate date,
+            @Parameter(description = "First order date, inclusive; format YYYY-MM-DD")
+            @RequestParam(required = false) LocalDate fromDate,
+            @Parameter(description = "Last order date, inclusive; format YYYY-MM-DD")
+            @RequestParam(required = false) LocalDate toDate,
+            @Parameter(description = "Exact total order amount, including shipping")
+            @RequestParam(required = false) BigDecimal amount,
+            @Parameter(description = "Minimum total order amount, inclusive")
+            @RequestParam(required = false) BigDecimal minAmount,
+            @Parameter(description = "Maximum total order amount, inclusive")
+            @RequestParam(required = false) BigDecimal maxAmount) {
+        PaginatedOrdersResponse orders = orderService.getMyOrders(
+                cursor, pageSize, keyword, date, fromDate, toDate, amount, minAmount, maxAmount);
         return ResponseEntity.ok(ApiResponse.success("Orders retrieved successfully", orders));
     }
 

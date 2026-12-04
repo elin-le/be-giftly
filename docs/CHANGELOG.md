@@ -1,5 +1,18 @@
 # Changelog — Giftly Backend
 
+## 2026-12-04 — Bỏ số lượng món tối thiểu khi mua hộp custom
+
+- `POST /api/gift-boxes/{giftBoxId}/purchase` không còn yêu cầu tối thiểu 3 món thường; cấu hình chỉ cần hộp bắt buộc và có thể mua với ít hơn 3 món, kể cả không có món thường.
+- Các giới hạn khác vẫn áp dụng: hộp hợp lệ, variant/component đang bán, tồn kho, eligibility, kích thước/khối lượng và địa chỉ giao hàng. `PUT /api/gift-boxes/{giftBoxId}/items` tiếp tục nhận `items: []` để xóa toàn bộ món thường.
+- Cập nhật test hồi quy và `docs/API_DOCUMENTATION.md`; request/response không thay đổi.
+
+## 2026-12-04 — Search và filter đơn hàng của customer
+
+- Mở rộng `GET /api/orders` (Bearer auth) với `keyword` tìm gần đúng, không phân biệt hoa/thường trên tên sản phẩm, tên hộp custom và tên các thành phần trong snapshot order; không tìm tên catalog đã đổi sau khi đặt.
+- Hỗ trợ lọc ngày `date=YYYY-MM-DD` hoặc khoảng `fromDate`/`toDate` (bao gồm hai đầu mút); lọc đúng tổng tiền qua `amount`, hoặc khoảng tiền qua `minAmount`/`maxAmount` (bao gồm biên, tính cả phí giao hàng).
+- Ví dụ: `/api/orders?keyword=G%E1%BA%A5u%20b%C3%B4ng&fromDate=2026-11-01&toDate=2026-11-30&minAmount=100000&maxAmount=500000&pageSize=20`; có thể kết hợp với `cursor` để tiếp tục phân trang trong cùng bộ lọc.
+- Cấm kết hợp `date` với `fromDate`/`toDate` hoặc `amount` với `minAmount`/`maxAmount`; trả `400` khi khoảng ngày/tiền sai hoặc số tiền âm. Response giữ cấu trúc `ApiResponse<PaginatedOrdersResponse>` hiện có.
+
 ## 2026-12-03 — Backend trả ước tính độ đầy hộp custom
 
 - Bổ sung `capacityEstimate` vào mọi `GiftBoxResponse`, bao gồm create/update/GET và response sau thao tác thêm/xóa món; FE dùng trường này trực tiếp thay vì tự tính.

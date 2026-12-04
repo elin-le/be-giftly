@@ -22,6 +22,40 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
     Page<Order> findByStatus(OrderStatus status, Pageable pageable);
     Page<Order> findByUserIdAndStatus(UUID userId, OrderStatus status, Pageable pageable);
 
+    @Query("""
+            SELECT o FROM Order o
+            WHERE o.userId = :userId
+              AND (:keyword = '%' OR EXISTS (
+                  SELECT item.id FROM OrderItem item
+                  WHERE item.order = o
+                    AND (
+                        LOWER(item.itemNameSnapshot) LIKE :keyword
+                        OR EXISTS (
+                            SELECT component.id FROM OrderItemComponent component
+                            WHERE component.orderItem = item
+                              AND LOWER(component.productNameSnapshot) LIKE :keyword
+                        )
+                    )
+              ))
+              AND COALESCE(o.orderedAt >= :from, true)
+              AND COALESCE(o.orderedAt < :toExclusive, true)
+              AND COALESCE(o.totalAmount = :amount, true)
+              AND COALESCE(o.totalAmount >= :minAmount, true)
+              AND COALESCE(o.totalAmount <= :maxAmount, true)
+              AND COALESCE(o.orderedAt < :cursor, true)
+            ORDER BY o.orderedAt DESC
+            """)
+    List<Order> findMyOrders(
+            @Param("userId") UUID userId,
+            @Param("keyword") String keyword,
+            @Param("from") LocalDateTime from,
+            @Param("toExclusive") LocalDateTime toExclusive,
+            @Param("amount") BigDecimal amount,
+            @Param("minAmount") BigDecimal minAmount,
+            @Param("maxAmount") BigDecimal maxAmount,
+            @Param("cursor") LocalDateTime cursor,
+            Pageable pageable);
+
     long countByOrderedAtGreaterThanEqualAndOrderedAtLessThan(LocalDateTime from, LocalDateTime to);
 
     @Query("""
