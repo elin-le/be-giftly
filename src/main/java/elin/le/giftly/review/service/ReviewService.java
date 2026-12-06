@@ -18,6 +18,7 @@ import elin.le.giftly.review.entity.ReviewImage;
 import elin.le.giftly.review.repository.ReviewRepository;
 import elin.le.giftly.user.entity.User;
 import elin.le.giftly.user.repository.UserRepository;
+import elin.le.giftly.user.service.UserLookup;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -202,7 +203,7 @@ public class ReviewService {
     }
 
     private UUID getCurrentUserId(String email) {
-        User user = userRepository.findByEmail(email)
+        User user = UserLookup.findByLoginIdentifier(userRepository, email)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "email", email));
         return user.getId();
     }

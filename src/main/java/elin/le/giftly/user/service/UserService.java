@@ -31,7 +31,7 @@ public class UserService {
     @Transactional(readOnly = true)
     public UserResponse getCurrentUser() {
         String email = SecurityContextHolder.getContext().getAuthentication().getName();
-        User user = userRepository.findByEmail(email)
+        User user = UserLookup.findByLoginIdentifier(userRepository, email)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "email", email));
         List<String> roles = userRoleRepository.findRoleNamesByUserId(user.getId());
         return new UserResponse(
@@ -48,7 +48,7 @@ public class UserService {
     @Transactional
     public UserResponse updateUser(UpdateUserRequest request) {
         String email = SecurityContextHolder.getContext().getAuthentication().getName();
-        User user = userRepository.findByEmail(email)
+        User user = UserLookup.findByLoginIdentifier(userRepository, email)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "email", email));
 
         if (request.fullName() != null) {
@@ -91,7 +91,7 @@ public class UserService {
         }
 
         String email = SecurityContextHolder.getContext().getAuthentication().getName();
-        User user = userRepository.findByEmail(email)
+        User user = UserLookup.findByLoginIdentifier(userRepository, email)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "email", email));
 
         if (request.fullName() != null) {

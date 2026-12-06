@@ -197,7 +197,7 @@ public class AddressService {
 
     private UUID getCurrentUserId() {
         String email = SecurityContextHolder.getContext().getAuthentication().getName();
-        User user = userRepository.findByEmail(email)
+        User user = UserLookup.findByLoginIdentifier(userRepository, email)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "email", email));
         return user.getId();
     }

@@ -16,4 +16,10 @@ public class AuthResponse {
     private String email;
     @Schema(description = "User full name", example = "John Doe")
     private String fullName;
+    @Schema(description = "User phone number", example = "0839003848")
+    private String phone;
+
+    public AuthResponse(String accessToken, String email, String fullName) {
+        this(accessToken, email, fullName, null);
+    }
 }

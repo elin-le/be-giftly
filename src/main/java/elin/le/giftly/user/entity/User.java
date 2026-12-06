@@ -22,8 +22,11 @@ public class User {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
-    @Column(nullable = false, unique = true)
+    @Column(unique = true)
     private String email;
+
+    @Column(name = "username")
+    private String username;
 
     @Column(nullable = false)
     private String password;
@@ -31,6 +34,7 @@ public class User {
     @Column(name = "full_name", nullable = false)
     private String fullName;
 
+    @Column(unique = true)
     private String phone;
 
     @Enumerated(EnumType.STRING)

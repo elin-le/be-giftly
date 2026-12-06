@@ -13,6 +13,7 @@ import elin.le.giftly.payment.entity.Payment;
 import elin.le.giftly.payment.repository.PaymentRepository;
 import elin.le.giftly.user.entity.User;
 import elin.le.giftly.user.repository.UserRepository;
+import elin.le.giftly.user.service.UserLookup;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -171,7 +172,7 @@ public class PaymentService {
 
     private UUID getCurrentUserId() {
         String email = SecurityContextHolder.getContext().getAuthentication().getName();
-        User user = userRepository.findByEmail(email)
+        User user = UserLookup.findByLoginIdentifier(userRepository, email)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "email", email));
         return user.getId();
     }

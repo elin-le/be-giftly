@@ -9,13 +9,18 @@ import elin.le.giftly.auth.jwt.JwtUtil;
 import elin.le.giftly.auth.repository.RoleRepository;
 import elin.le.giftly.auth.repository.UserRoleRepository;
 import elin.le.giftly.common.enums.UserStatus;
+import elin.le.giftly.exception.model.BadRequestException;
+import elin.le.giftly.exception.model.ConflictException;
 import elin.le.giftly.user.entity.User;
 import elin.le.giftly.user.repository.UserRepository;
+import elin.le.giftly.user.service.UserLookup;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Date;
 import java.util.LinkedHashMap;
@@ -50,19 +55,23 @@ public class AuthenticationService {
     }
 
     public Map<String, Object> login(LoginRequest request) {
+        String loginIdentifier = UserLookup.normalizeLoginIdentifier(request.getEmail());
+        if (loginIdentifier == null) {
+            throw new BadRequestException("Email or phone number must not be blank");
+        }
         authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(request.getEmail(), request.getPassword())
+                new UsernamePasswordAuthenticationToken(loginIdentifier, request.getPassword())
         );
 
-        UserDetails userDetails = userDetailsService.loadUserByUsername(request.getEmail());
+        UserDetails userDetails = userDetailsService.loadUserByUsername(loginIdentifier);
         String accessToken = jwtUtil.generateAccessToken(userDetails);
         String refreshToken = jwtUtil.generateRefreshToken(userDetails);
 
-        User user = userRepository.findByEmail(request.getEmail())
-                .orElseThrow(() -> new RuntimeException("User not found"));
+        User user = UserLookup.findByLoginIdentifier(userRepository, loginIdentifier)
+                .orElseThrow(() -> new BadRequestException("Invalid email/phone or password"));
 
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("authResponse", new AuthResponse(accessToken, user.getEmail(), user.getFullName()));
+        result.put("authResponse", new AuthResponse(accessToken, user.getEmail(), user.getFullName(), user.getPhone()));
         result.put("refreshToken", refreshToken);
         return result;
     }
@@ -77,31 +86,53 @@ public class AuthenticationService {
 
         // Load user details and generate new access token only (no token rotation)
         UserDetails userDetails = userDetailsService.loadUserByUsername(username);
-        User user = userRepository.findByEmail(username)
-                .orElseThrow(() -> new RuntimeException("User not found"));
+        User user = UserLookup.findByLoginIdentifier(userRepository, username)
+                .orElseThrow(() -> new BadRequestException("User not found"));
 
         String newAccessToken = jwtUtil.generateAccessToken(userDetails);
 
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("authResponse", new AuthResponse(newAccessToken, user.getEmail(), user.getFullName()));
+        result.put("authResponse", new AuthResponse(newAccessToken, user.getEmail(), user.getFullName(), user.getPhone()));
         result.put("refreshToken", refreshTokenCookie);
         return result;
     }
 
+    @Transactional
     public Map<String, Object> register(RegisterRequest request) {
-        if (userRepository.existsByEmail(request.getEmail())) {
-            throw new RuntimeException("Email already exists");
+        if (request == null || request.getPassword() == null || request.getPassword().isBlank()) {
+            throw new BadRequestException("Password must not be blank");
+        }
+        if (request.getFullName() == null || request.getFullName().isBlank()) {
+            throw new BadRequestException("Full name must not be blank");
+        }
+        String email = request.getEmail() == null || request.getEmail().isBlank()
+                ? null
+                : request.getEmail().trim();
+        String phone = UserLookup.normalizePhone(request.getPhone());
+        if (phone == null) {
+            throw new BadRequestException("Phone number must not be blank");
+        }
+        if (email != null && userRepository.existsByEmail(email)) {
+            throw new ConflictException("Email already exists");
+        }
+        if (userRepository.existsByPhone(phone)) {
+            throw new ConflictException("Phone number already exists");
         }
 
         User user = User.builder()
-                .email(request.getEmail())
+                .email(email)
+                .username(request.getFullName())
                 .password(passwordEncoder.encode(request.getPassword()))
-                .fullName(request.getFullName())
-                .phone(request.getPhone())
+                .fullName(request.getFullName().trim())
+                .phone(phone)
                 .status(UserStatus.ACTIVE)
                 .build();
 
-        userRepository.save(user);
+        try {
+            userRepository.saveAndFlush(user);
+        } catch (DataIntegrityViolationException exception) {
+            throw new ConflictException("Email or phone number already exists");
+        }
 
         // Assign default USER role
         Role userRole = roleRepository.findByName("USER")
@@ -116,12 +147,13 @@ public class AuthenticationService {
                 .build();
         userRoleRepository.save(ur);
 
-        UserDetails userDetails = userDetailsService.loadUserByUsername(user.getEmail());
+        String loginIdentifier = email == null ? phone : email;
+        UserDetails userDetails = userDetailsService.loadUserByUsername(loginIdentifier);
         String accessToken = jwtUtil.generateAccessToken(userDetails);
         String refreshToken = jwtUtil.generateRefreshToken(userDetails);
 
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("authResponse", new AuthResponse(accessToken, user.getEmail(), user.getFullName()));
+        result.put("authResponse", new AuthResponse(accessToken, user.getEmail(), user.getFullName(), user.getPhone()));
         result.put("refreshToken", refreshToken);
         return result;
     }

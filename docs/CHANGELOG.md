@@ -1,5 +1,12 @@
 # Changelog — Giftly Backend
 
+## 2026-12-06 — Đăng ký và đăng nhập bằng số điện thoại khi không có email
+
+- `POST /api/auth/register` chấp nhận `email` bị bỏ qua, `null` hoặc chuỗi rỗng; khi email không có giá trị, tài khoản dùng số điện thoại làm định danh đăng nhập. `phone`, `password` và `fullName` bắt buộc; phone được chuẩn hóa về chữ số trước khi lưu và phải là duy nhất.
+- Nếu có email, email phải hợp lệ và tối đa 255 ký tự; email hoặc số điện thoại đã được tài khoản khác dùng trả HTTP `409`. Request không hợp lệ trả HTTP `400` thay vì lỗi tạo Spring Security user.
+- `POST /api/auth/login` tiếp tục nhận trường `email` để tương thích request cũ, nhưng trường này có thể chứa email hoặc số điện thoại; số điện thoại được chuẩn hóa trước khi xác thực. Response `AuthResponse` có `accessToken`, `email`, `fullName`, `phone` (email là `null` với tài khoản không có email).
+- Tài khoản không có email có thể sử dụng các API yêu cầu đăng nhập bằng JWT. Luồng đổi mật khẩu qua email yêu cầu tài khoản đã có email; nếu chưa có thì trả HTTP `400` và yêu cầu bổ sung email trước.
+
 ## 2026-12-06 — Cập nhật hồ sơ khách hàng và đổi mật khẩu qua email
 
 Các API hồ sơ yêu cầu đăng nhập bằng `Authorization: Bearer <access_token>` và chỉ thao tác trên tài khoản hiện tại. Response thành công dùng HTTP `200` và envelope `ApiResponse<T>` gồm `success`, `message`, `data`, `timestamp`; response lỗi dùng cấu trúc exception handler (`timestamp`, `status`, `error`, `message`, `path`, có thể có `fieldErrors`), không dùng envelope thành công.

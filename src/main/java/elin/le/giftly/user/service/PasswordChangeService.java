@@ -135,8 +135,12 @@ public class PasswordChangeService {
 
     private User getCurrentUser() {
         String email = SecurityContextHolder.getContext().getAuthentication().getName();
-        return userRepository.findByEmail(email)
+        User user = UserLookup.findByLoginIdentifier(userRepository, email)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "email", email));
+        if (user.getEmail() == null || user.getEmail().isBlank()) {
+            throw new BadRequestException("Add an email address to your account before changing your password");
+        }
+        return user;
     }
 
     private String hashCode(String code) {

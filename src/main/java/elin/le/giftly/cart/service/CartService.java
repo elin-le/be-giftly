@@ -15,6 +15,7 @@ import elin.le.giftly.product.entity.ProductVariant;
 import elin.le.giftly.product.repository.ProductVariantRepository;
 import elin.le.giftly.user.entity.User;
 import elin.le.giftly.user.repository.UserRepository;
+import elin.le.giftly.user.service.UserLookup;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
@@ -195,7 +196,7 @@ public class CartService {
     }
 
     private UUID getCurrentUserId(String email) {
-        User user = userRepository.findByEmail(email)
+        User user = UserLookup.findByLoginIdentifier(userRepository, email)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "email", email));
         return user.getId();
     }

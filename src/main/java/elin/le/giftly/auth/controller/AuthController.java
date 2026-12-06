@@ -12,6 +12,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -34,10 +35,10 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    @Operation(summary = "User login", description = "Authenticate user with email and password, returns JWT access token and sets refresh token in HttpOnly cookie")
+    @Operation(summary = "User login", description = "Authenticate user with email or phone and password, returns JWT access token and sets refresh token in HttpOnly cookie")
     public ResponseEntity<ApiResponse<AuthResponse>> login(
-            @Parameter(description = "Login credentials with email and password", required = true)
-            @RequestBody LoginRequest request,
+            @Parameter(description = "Login credentials with email or phone and password", required = true)
+            @Valid @RequestBody LoginRequest request,
             HttpServletResponse response) {
         Map<String, Object> result = authenticationService.login(request);
         AuthResponse authResponse = (AuthResponse) result.get("authResponse");
@@ -55,10 +56,10 @@ public class AuthController {
     }
 
     @PostMapping("/register")
-    @Operation(summary = "User registration", description = "Register a new user account with email, password, and profile info")
+    @Operation(summary = "User registration", description = "Register a new user account with required phone, password, and profile info; email is optional")
     public ResponseEntity<ApiResponse<AuthResponse>> register(
-            @Parameter(description = "Registration data with email, password, fullName, and phone", required = true)
-            @RequestBody RegisterRequest request,
+            @Parameter(description = "Registration data with optional email and required password, fullName, and phone", required = true)
+            @Valid @RequestBody RegisterRequest request,
             HttpServletResponse response) {
         Map<String, Object> result = authenticationService.register(request);
         AuthResponse authResponse = (AuthResponse) result.get("authResponse");
