@@ -3,6 +3,7 @@ package elin.le.giftly.user.service;
 import elin.le.giftly.auth.repository.UserRoleRepository;
 import elin.le.giftly.common.mapper.UserMapper;
 import elin.le.giftly.exception.model.BadRequestException;
+import elin.le.giftly.exception.model.ConflictException;
 import elin.le.giftly.exception.model.ResourceNotFoundException;
 import elin.le.giftly.user.dto.UpdateAdminProfileRequest;
 import elin.le.giftly.user.dto.UpdateUserRequest;
@@ -12,7 +13,6 @@ import elin.le.giftly.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,8 +25,6 @@ public class UserService {
     private final UserRepository userRepository;
     private final UserRoleRepository userRoleRepository;
     private final UserMapper userMapper;
-    private final PasswordEncoder passwordEncoder;
-
     @Value("${admin.secret-code}")
     private String secretCode;
 
@@ -56,6 +54,15 @@ public class UserService {
         if (request.fullName() != null) {
             user.setFullName(request.fullName());
         }
+        if (request.email() != null && !request.email().equals(user.getEmail())) {
+            if (request.email().isBlank()) {
+                throw new BadRequestException("Email must not be blank");
+            }
+            if (userRepository.existsByEmail(request.email())) {
+                throw new ConflictException("Email is already in use");
+            }
+            user.setEmail(request.email());
+        }
         if (request.phone() != null) {
             user.setPhone(request.phone());
         }
@@ -79,6 +86,9 @@ public class UserService {
         if (!secretCode.equals(request.secretCode())) {
             throw new BadRequestException("Invalid secret code");
         }
+        if (request.password() != null && !request.password().isBlank()) {
+            throw new BadRequestException("Change passwords using the email verification flow");
+        }
 
         String email = SecurityContextHolder.getContext().getAuthentication().getName();
         User user = userRepository.findByEmail(email)
@@ -90,10 +100,6 @@ public class UserService {
         if (request.phone() != null) {
             user.setPhone(request.phone());
         }
-        if (request.password() != null && !request.password().isEmpty()) {
-            user.setPassword(passwordEncoder.encode(request.password()));
-        }
-
         user = userRepository.save(user);
         List<String> roles = userRoleRepository.findRoleNamesByUserId(user.getId());
         return new UserResponse(

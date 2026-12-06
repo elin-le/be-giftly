@@ -4,6 +4,7 @@ import elin.le.giftly.auth.repository.UserRoleRepository;
 import elin.le.giftly.common.enums.UserStatus;
 import elin.le.giftly.common.mapper.UserMapper;
 import elin.le.giftly.exception.model.BadRequestException;
+import elin.le.giftly.exception.model.ConflictException;
 import elin.le.giftly.exception.model.ResourceNotFoundException;
 import elin.le.giftly.user.dto.UpdateAdminProfileRequest;
 import elin.le.giftly.user.dto.UpdateUserRequest;
@@ -19,7 +20,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.lang.reflect.Field;
 import java.util.List;
@@ -37,7 +37,6 @@ class UserServiceTest {
     @Mock private UserRepository userRepository;
     @Mock private UserRoleRepository userRoleRepository;
     @Mock private UserMapper userMapper;
-    @Mock private PasswordEncoder passwordEncoder;
     @InjectMocks private UserService userService;
 
     @Test
@@ -71,9 +70,23 @@ class UserServiceTest {
         mockCurrentUser(user);
         when(userRepository.save(any())).thenAnswer(i -> i.getArgument(0));
         when(userRoleRepository.findRoleNamesByUserId(userId)).thenReturn(List.of("USER"));
-        UserResponse result = userService.updateUser(new UpdateUserRequest("New Name", "0999999999"));
+        UserResponse result = userService.updateUser(new UpdateUserRequest("New Name", "new@example.com", "0999999999"));
         assertEquals("New Name", user.getFullName());
+        assertEquals("new@example.com", user.getEmail());
         assertEquals(List.of("USER"), result.roles());
+    }
+
+    @Test
+    @DisplayName("Should reject an email that belongs to another user")
+    void shouldRejectDuplicateEmail() throws Exception {
+        User user = User.builder().id(UUID.randomUUID()).email("test@example.com").fullName("Test").status(UserStatus.ACTIVE).build();
+        setSecretCode("test123");
+        mockCurrentUser(user);
+        when(userRepository.existsByEmail("taken@example.com")).thenReturn(true);
+
+        assertThrows(ConflictException.class,
+                () -> userService.updateUser(new UpdateUserRequest(null, "taken@example.com", null)));
+        verify(userRepository, never()).save(any());
     }
 
     @Test
@@ -83,12 +96,21 @@ class UserServiceTest {
         User user = User.builder().id(userId).email("test@example.com").fullName("Test").status(UserStatus.ACTIVE).build();
         setSecretCode("test123");
         mockCurrentUser(user);
-        when(passwordEncoder.encode("newPassword")).thenReturn("encoded");
         when(userRepository.save(any())).thenAnswer(i -> i.getArgument(0));
         when(userRoleRepository.findRoleNamesByUserId(userId)).thenReturn(List.of("ADMIN", "USER"));
-        UserResponse result = userService.updateAdminProfile(new UpdateAdminProfileRequest("test123", "New Name", "0999999999", "newPassword"));
+        UserResponse result = userService.updateAdminProfile(new UpdateAdminProfileRequest("test123", "New Name", "0999999999", null));
         assertEquals("New Name", user.getFullName());
         assertEquals(List.of("ADMIN", "USER"), result.roles());
+    }
+
+    @Test
+    @DisplayName("Should reject password changes through the legacy admin profile endpoint")
+    void shouldRejectPasswordChangeThroughAdminProfile() throws Exception {
+        setSecretCode("test123");
+
+        assertThrows(BadRequestException.class,
+                () -> userService.updateAdminProfile(new UpdateAdminProfileRequest("test123", null, null, "newPassword")));
+        verify(userRepository, never()).save(any());
     }
 
     @Test

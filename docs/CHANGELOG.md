@@ -1,5 +1,96 @@
 # Changelog — Giftly Backend
 
+## 2026-12-06 — Cập nhật hồ sơ khách hàng và đổi mật khẩu qua email
+
+Các API hồ sơ yêu cầu đăng nhập bằng `Authorization: Bearer <access_token>` và chỉ thao tác trên tài khoản hiện tại. Response thành công dùng HTTP `200` và envelope `ApiResponse<T>` gồm `success`, `message`, `data`, `timestamp`; response lỗi dùng cấu trúc exception handler (`timestamp`, `status`, `error`, `message`, `path`, có thể có `fieldErrors`), không dùng envelope thành công.
+
+### Hồ sơ khách hàng
+
+| Method & path | Request | Response |
+|---|---|---|
+| `GET /api/users/me` | Không body. | HTTP `200`, `ApiResponse<UserResponse>`. |
+| `PUT /api/users/me` | JSON có thể chứa từng field `fullName`, `email`, `phone`; không gửi field nào thì giữ nguyên field đó. | HTTP `200`, `ApiResponse<UserResponse>` với thông tin sau cập nhật. |
+
+Ví dụ request cập nhật hồ sơ:
+
+```json
+{
+  "fullName": "Nguyễn An",
+  "email": "an@example.com",
+  "phone": "0901234567"
+}
+```
+
+`fullName` tối đa 255 ký tự, `email` phải đúng định dạng email và tối đa 255 ký tự, `phone` tối đa 50 ký tự. Các field đều tùy chọn; `null` hoặc không gửi nghĩa là giữ nguyên. Hiện `fullName`/`phone` không bắt buộc khác rỗng nên chuỗi rỗng được chấp nhận; email rỗng bị từ chối nếu gửi để thay đổi. Email đã được tài khoản khác sử dụng trả HTTP `409`; email mới được cập nhật ngay, không có bước xác minh email. Mật khẩu không được cập nhật qua endpoint này.
+
+Ví dụ response hồ sơ (GET/PUT; `data` có cùng cấu trúc):
+
+```json
+{
+  "success": true,
+  "message": "User profile updated successfully",
+  "data": {
+    "id": "<user-uuid>",
+    "email": "an@example.com",
+    "fullName": "Nguyễn An",
+    "phone": "0901234567",
+    "status": "ACTIVE",
+    "roles": ["USER"],
+    "createdAt": "2026-12-06T09:00:00"
+  },
+  "timestamp": "2026-12-06T09:30:00"
+}
+```
+
+Thông điệp response của `GET` là `User profile retrieved successfully`.
+
+### Đổi mật khẩu có xác nhận email
+
+1. `POST /api/users/me/password-change/verification-code` nhận mật khẩu hiện tại và mật khẩu mới. Backend kiểm tra mật khẩu hiện tại, từ chối nếu mật khẩu mới trùng mật khẩu đang dùng, sau đó gửi mã xác nhận đến email đã đăng ký. Mật khẩu chưa được đổi ở bước này.
+
+```json
+{
+  "currentPassword": "current-password",
+  "newPassword": "new-password-123"
+}
+```
+
+`currentPassword` không được để trống. `newPassword` bắt buộc dài 8–72 ký tự và phải khác mật khẩu hiện tại. Thành công trả HTTP `200`:
+
+```json
+{
+  "success": true,
+  "message": "Verification code sent to your registered email",
+  "data": null,
+  "timestamp": "2026-12-06T09:30:00"
+}
+```
+
+2. `POST /api/users/me/password-change/confirm` nhận mã đã gửi qua email. Mã phải gồm đúng 6 chữ số; khi xác nhận thành công, mật khẩu mới đã yêu cầu ở bước 1 được lưu và trả HTTP `200`:
+
+```json
+{
+  "code": "042731"
+}
+```
+
+```json
+{
+  "success": true,
+  "message": "Password updated successfully",
+  "data": null,
+  "timestamp": "2026-12-06T09:32:00"
+}
+```
+
+Mỗi mã có hiệu lực 10 phút, chỉ dùng một lần; mỗi lần yêu cầu mã mới phải cách lần gửi trước ít nhất 60 giây khi challenge trước còn hiệu lực. Sau 5 lần nhập sai, challenge bị hủy và phải yêu cầu mã mới. Mã không tồn tại, hết hạn, sai, đã dùng hoặc đang trong cooldown trả HTTP `400`. Sai mật khẩu hiện tại, mật khẩu mới trùng mật khẩu hiện tại và request không hợp lệ cũng trả `400`.
+
+Gửi email cần cấu hình SMTP bằng `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD`, `SPRING_MAIL_SMTP_AUTH`, `SPRING_MAIL_SMTP_STARTTLS_ENABLE`; địa chỉ gửi lấy từ `GIFTLY_ORDER_EMAIL_FROM`. Khi SMTP auth bật mà thiếu username/password hoặc gửi mail thất bại, API trả HTTP `500`. Challenge hiện được lưu trong bộ nhớ của từng instance: khởi động lại sẽ làm mất challenge đang chờ, và triển khai nhiều instance cần lưu/chia sẻ challenge bằng một kho dùng chung để luồng xác nhận hoạt động ổn định.
+
+### Cập nhật hồ sơ admin
+
+`PATCH /api/users/me` chỉ dành cho role `ADMIN` và vẫn yêu cầu `secretCode`; hỗ trợ cập nhật `fullName`/`phone` (cùng giới hạn độ dài như trên), không hỗ trợ đổi email. Mật khẩu không được đổi qua endpoint này: nếu `password` có giá trị khác rỗng, request bị từ chối HTTP `400` và phải dùng luồng xác minh email phía trên. Người không có role `ADMIN` nhận HTTP `403`; thiếu đăng nhập nhận HTTP `401`.
+
 ## 2026-12-04 — Bỏ số lượng món tối thiểu khi mua hộp custom
 
 - `POST /api/gift-boxes/{giftBoxId}/purchase` không còn yêu cầu tối thiểu 3 món thường; cấu hình chỉ cần hộp bắt buộc và có thể mua với ít hơn 3 món, kể cả không có món thường.

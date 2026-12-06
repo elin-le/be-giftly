@@ -2,6 +2,18 @@ spring:
   application:
     name: giftly
 
+  mail:
+    host: ${SPRING_MAIL_HOST:localhost}
+    port: ${SPRING_MAIL_PORT:587}
+    username: ${SPRING_MAIL_USERNAME:}
+    password: ${SPRING_MAIL_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: ${SPRING_MAIL_SMTP_AUTH:true}
+          starttls:
+            enable: ${SPRING_MAIL_SMTP_STARTTLS_ENABLE:true}
+
   # DataSource Configuration
   datasource:
     url: jdbc:postgresql://localhost:5433/giftly
@@ -46,6 +58,12 @@ cloudinary:
   cloud-name: dhbl9cnwm
   api-key: 586257315399296
   api-secret: 0iYWLsOg3o5lc7bWsQW_Y_3vOCc
+
+# Order Email Configuration
+giftly:
+  order-email:
+    from: ${GIFTLY_ORDER_EMAIL_FROM:no-reply@giftly.local}
+    admin-recipient: ${GIFTLY_ORDER_EMAIL_ADMIN_RECIPIENT:}
 
 # Admin Initialization Configuration
 admin:
