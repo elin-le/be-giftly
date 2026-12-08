@@ -55,7 +55,7 @@ public class AuthenticationService {
     }
 
     public Map<String, Object> login(LoginRequest request) {
-        String loginIdentifier = UserLookup.normalizeLoginIdentifier(request.getEmail());
+        String loginIdentifier = UserLookup.normalizeLoginIdentifier(request.resolveLoginIdentifier());
         if (loginIdentifier == null) {
             throw new BadRequestException("Email or phone number must not be blank");
         }

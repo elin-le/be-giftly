@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.mockito.Mockito.*;
 
 class ProductViewServiceTest {
@@ -17,16 +18,19 @@ class ProductViewServiceTest {
     private final ProductViewService service = new ProductViewService(productRepository, viewEventRepository);
 
     @Test
-    void deduplicatesProductViewForSameVisitorOnSameDay() {
+    void toleratesDuplicateViewInsertFromConcurrentRequests() {
         UUID productId = UUID.randomUUID();
         UUID visitorId = UUID.randomUUID();
         when(productRepository.findById(productId)).thenReturn(Optional.of(mock(Product.class)));
-        when(viewEventRepository.existsByProductIdAndVisitorIdAndViewedOn(eq(productId), eq(visitorId), any()))
-                .thenReturn(false, true);
+        when(viewEventRepository.insertIfAbsent(eq(productId), eq(visitorId), any()))
+                .thenReturn(1, 0);
 
-        service.recordView(productId, visitorId);
-        service.recordView(productId, visitorId);
+        assertDoesNotThrow(() -> {
+            service.recordView(productId, visitorId);
+            service.recordView(productId, visitorId);
+        });
 
-        verify(viewEventRepository, times(1)).save(any());
+        verify(viewEventRepository, times(2)).insertIfAbsent(eq(productId), eq(visitorId), any());
+        verify(viewEventRepository, never()).save(any());
     }
 }

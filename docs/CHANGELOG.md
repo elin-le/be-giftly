@@ -1,5 +1,22 @@
 # Changelog — Giftly Backend
 
+## 2026-12-07 — Gửi email khi admin xác nhận đơn hàng
+
+- Khi admin chuyển đơn từ `PENDING_CONFIRMATION` sang `CONFIRMED`, backend phát `OrderConfirmedEvent`; listener gửi email sau khi transaction cập nhật đơn commit thành công. Các chuyển trạng thái khác không gửi email xác nhận.
+- Để gửi được email thật, cần cấu hình SMTP (`SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD` và `SPRING_MAIL_SMTP_AUTH`) cùng địa chỉ gửi hợp lệ `GIFTLY_ORDER_EMAIL_FROM`. Người mua cần có email trong hồ sơ; nếu không, cấu hình `GIFTLY_ORDER_EMAIL_ADMIN_RECIPIENT` để nhận bản sao. Thiếu SMTP xác thực hoặc không có email người nhận sẽ được ghi cảnh báo và bỏ qua gửi.
+- Email chỉ được gửi cho các đơn được xác nhận sau khi cập nhật này chạy; đơn đã ở trạng thái `CONFIRMED` không tự gửi lại.
+
+## 2026-12-07 — Nhận trường phone khi đăng nhập
+
+- `POST /api/auth/login` nhận trực tiếp `phone` cùng `password`; trường `email` vẫn được hỗ trợ để tương thích client cũ và cũng có thể chứa số điện thoại.
+- Nếu request có cả hai trường, backend ưu tiên `email`; định danh số điện thoại được chuẩn hóa trước khi xác thực. Tài khoản không có email nhận response với `email: null` và số điện thoại trong `phone`.
+
+## 2026-12-06 — Tạo đơn hàng trực tiếp cho một sản phẩm
+
+- Bổ sung `POST /api/orders/single-product` để khách hàng đặt một `productVariantId` với `quantity` và địa chỉ giao hàng mà không cần tạo/đặt toàn bộ giỏ hàng.
+- Request yêu cầu `productVariantId`, `addressId` và `quantity >= 1`; `visitorId` là tùy chọn. Backend xác thực quyền sở hữu địa chỉ, trạng thái variant/sản phẩm, tồn kho, giá catalog và chính sách phí giao hàng; trừ stock theo transaction.
+- Response thành công dùng cấu trúc `OrderResponse` như `POST /api/orders`. Giỏ hàng không bị đọc hoặc thay đổi; xem request/response và constraints tại `docs/API_DOCUMENTATION.md` mục Orders.
+
 ## 2026-12-06 — Đăng ký và đăng nhập bằng số điện thoại khi không có email
 
 - `POST /api/auth/register` chấp nhận `email` bị bỏ qua, `null` hoặc chuỗi rỗng; khi email không có giá trị, tài khoản dùng số điện thoại làm định danh đăng nhập. `phone`, `password` và `fullName` bắt buộc; phone được chuẩn hóa về chữ số trước khi lưu và phải là duy nhất.

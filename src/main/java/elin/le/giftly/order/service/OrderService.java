@@ -147,6 +147,62 @@ public class OrderService {
     }
 
     @Transactional
+    public OrderResponse createSingleProductOrder(CreateSingleProductOrderRequest request) {
+        String email = SecurityContextHolder.getContext().getAuthentication().getName();
+        UUID userId = getCurrentUserId(email);
+        Address address = getUserAddress(request.addressId(), userId);
+
+        ProductVariant variant = productVariantRepository.findById(request.productVariantId())
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Product Variant", "id", request.productVariantId()));
+        if (variant.getStatus() != VariantStatus.AVAILABLE
+                || variant.getProduct().getStatus() != ProductStatus.AVAILABLE) {
+            throw new BadRequestException("Product variant is not available: " + variant.getSku());
+        }
+
+        Map<UUID, Long> stockRequirements = new HashMap<>();
+        reserveStock(variant, request.quantity(), stockRequirements);
+
+        BigDecimal subtotal = variant.getPrice().multiply(BigDecimal.valueOf(request.quantity()));
+        ProductVariantPolicy policy = productVariantPolicyRepository.findByVariantId(variant.getId());
+        BigDecimal advancePercent = BigDecimal.ZERO;
+        boolean noReturn = false;
+        if (policy != null) {
+            if (policy.getAdvancePaymentPercent() != null) {
+                advancePercent = policy.getAdvancePaymentPercent();
+            }
+            noReturn = policy.getReturnPolicy() == ReturnPolicy.NO_RETURN;
+        }
+
+        OrderItem orderItem = OrderItem.builder()
+                .productVariantId(variant.getId())
+                .itemNameSnapshot(variant.getProduct().getName())
+                .skuSnapshot(variant.getSku())
+                .unitPrice(variant.getPrice())
+                .unitCostSnapshot(variant.getCostPrice())
+                .quantity(request.quantity())
+                .subtotal(subtotal)
+                .returnPolicySnapshot(noReturn ? ReturnPolicy.NO_RETURN : ReturnPolicy.RETURNABLE)
+                .advancePaymentPercentSnapshot(advancePercent)
+                .requiredAdvanceAmount(subtotal.multiply(advancePercent).divide(BigDecimal.valueOf(100)))
+                .build();
+        List<ProductVariantPolicy> policies = new ArrayList<>();
+        policies.add(policy);
+        BigDecimal shippingFee = deliveryFeeService.calculateShippingFee(address, policies);
+
+        Order order = createOrderRecord(
+                userId,
+                address,
+                subtotal,
+                shippingFee,
+                advancePercent,
+                List.of(orderItem),
+                stockRequirements,
+                request.visitorId());
+        return toOrderResponse(order);
+    }
+
+    @Transactional
     public OrderResponse createGiftBoxOrder(UUID giftBoxConfigId, PurchaseGiftBoxRequest request) {
         String email = SecurityContextHolder.getContext().getAuthentication().getName();
         UUID userId = getCurrentUserId(email);

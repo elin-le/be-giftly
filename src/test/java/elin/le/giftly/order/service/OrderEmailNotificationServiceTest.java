@@ -72,6 +72,11 @@ class OrderEmailNotificationServiceTest {
         assertTrue(sent.get(0).getText().contains("Đã xác nhận"));
         assertTrue(sent.get(0).getText().contains("Hoa hồng tươi"));
         assertTrue(sent.get(0).getText().contains("170000 VND"));
+        assertTrue(sent.get(1).getSubject().contains("Thông báo đơn hàng mới ORD-123"));
+        assertTrue(sent.get(1).getText().contains("Email tài khoản: customer@example.test"));
+        assertTrue(sent.get(1).getText().contains("Hoa hồng tươi"));
+        assertTrue(!sent.get(0).getSubject().equals(sent.get(1).getSubject()));
+        assertTrue(!sent.get(0).getText().equals(sent.get(1).getText()));
     }
 
     @Test
@@ -100,6 +105,9 @@ class OrderEmailNotificationServiceTest {
         assertTrue(message.getAllValues().getFirst().getText().contains("Hộp quà custom của bạn"));
         assertTrue(message.getAllValues().getFirst().getText().contains("Hộp quà đất nung custom"));
         assertTrue(message.getAllValues().getFirst().getText().contains("Ruy băng lụa đỏ"));
+        assertTrue(message.getAllValues().get(1).getSubject().contains("hộp quà custom mới"));
+        assertTrue(message.getAllValues().get(1).getText().contains("Yêu cầu xử lý hộp quà custom"));
+        assertTrue(!message.getAllValues().getFirst().getText().equals(message.getAllValues().get(1).getText()));
     }
 
     @Test
@@ -119,7 +127,22 @@ class OrderEmailNotificationServiceTest {
 
         service.sendOrderConfirmation(new OrderConfirmedEvent(order.getId()));
 
-        verify(mailSender).send(org.mockito.ArgumentMatchers.any(SimpleMailMessage.class));
+        ArgumentCaptor<SimpleMailMessage> message = ArgumentCaptor.forClass(SimpleMailMessage.class);
+        verify(mailSender).send(message.capture());
+        assertEquals("leyendanwork@gmail.com", message.getValue().getTo()[0]);
+        assertTrue(message.getValue().getText().contains("Email tài khoản: không cung cấp"));
+    }
+
+    @Test
+    void doesNotSendCustomerCopyWhenCustomerEmailIsBlank() {
+        Order order = sampleOrder();
+        stubOrder(order, List.of(regularItem("Hoa hồng tươi", "120000")), "  ");
+
+        service.sendOrderConfirmation(new OrderConfirmedEvent(order.getId()));
+
+        ArgumentCaptor<SimpleMailMessage> message = ArgumentCaptor.forClass(SimpleMailMessage.class);
+        verify(mailSender).send(message.capture());
+        assertEquals("leyendanwork@gmail.com", message.getValue().getTo()[0]);
     }
 
     @Test
@@ -164,9 +187,8 @@ class OrderEmailNotificationServiceTest {
     private void stubOrder(Order order, List<OrderItem> items, String email) {
         stubOrderOnly(order);
         when(orderItemRepository.findByOrderId(order.getId())).thenReturn(items);
-        when(userRepository.findById(order.getUserId())).thenReturn(email == null
-                ? Optional.empty()
-                : Optional.of(User.builder().id(order.getUserId()).email(email).fullName("Nguyễn Minh Anh").build()));
+        when(userRepository.findById(order.getUserId())).thenReturn(Optional.of(
+                User.builder().id(order.getUserId()).email(email).fullName("Nguyễn Minh Anh").build()));
     }
 
     private void stubOrderOnly(Order order) {

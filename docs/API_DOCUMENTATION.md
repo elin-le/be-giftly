@@ -272,10 +272,12 @@ POST /api/auth/login
 
 ```json
 {
-  "email": "user@example.com",
+  "phone": "0901234567",
   "password": "SecurePass123!"
 }
 ```
+
+Gửi một trong hai trường `phone` hoặc `email`; `phone` dành cho đăng nhập bằng số điện thoại. Để tương thích client cũ, trường `email` vẫn được chấp nhận và cũng có thể chứa số điện thoại. Nếu gửi cả hai, backend ưu tiên `email`. Số điện thoại được chuẩn hóa về chữ số trước khi xác thực. Tài khoản không có email vẫn đăng nhập bằng `phone`; trường `email` trong response là `null` và `phone` chứa số điện thoại.
 
 **Response (200):**
 
@@ -285,8 +287,9 @@ POST /api/auth/login
   "message": "Login successful",
   "data": {
     "accessToken": "eyJhbGciOiJIUzI1NiJ9...",
-    "email": "user@example.com",
-    "fullName": "John Doe"
+    "email": null,
+    "fullName": "Nguyễn Minh Anh",
+    "phone": "0901234567"
   },
   "timestamp": "2026-11-22T17:00:00"
 }
@@ -1191,6 +1194,27 @@ POST /api/orders
   "timestamp": "2026-11-22T17:00:00"
 }
 ```
+
+##### Mua một sản phẩm không qua giỏ hàng
+
+Khách hàng có thể tạo đơn trực tiếp cho một variant mà không cần thêm vào giỏ. Endpoint này không đọc, xóa hoặc thay đổi các mặt hàng đang có trong giỏ.
+
+```http
+POST /api/orders/single-product
+```
+
+**Request Body:**
+
+```json
+{
+  "productVariantId": "<variant-uuid>",
+  "addressId": "<address-uuid>",
+  "quantity": 2,
+  "visitorId": "<stable-anonymous-visitor-uuid>"
+}
+```
+
+`productVariantId`, `addressId` và `quantity` là bắt buộc; `quantity` phải từ 1 trở lên. `visitorId` tùy chọn để attribution conversion. Variant và sản phẩm phải đang `AVAILABLE`, tồn kho phải đủ, và địa chỉ phải thuộc người dùng hiện tại. Giá được lấy từ catalog, phí giao hàng/chính sách sản phẩm giống luồng tạo đơn từ giỏ hàng; tồn kho bị trừ khi tạo đơn. Request thành công trả cùng cấu trúc `OrderResponse` như `POST /api/orders` (HTTP `200`, message `Order created successfully`); request sai trả HTTP `400`, variant/địa chỉ không tồn tại trả HTTP `404`.
 
 Đơn hộp quà custom được tạo độc lập qua endpoint mua hộp bên dưới; `giftBoxConfigId` và `components` trong order item lưu cấu hình cùng snapshot tên, SKU, loại, số lượng, giá và lời nhắn tại thời điểm đặt hàng. Tồn kho hộp và từng thành phần được trừ khi đặt hàng, hoàn lại khi hủy đơn.
 
@@ -3072,8 +3096,8 @@ api.interceptors.response.use(
 );
 
 // Đăng nhập
-const login = async (email, password) => {
-  const response = await api.post('/api/auth/login', { email, password });
+const login = async (phone, password) => {
+  const response = await api.post('/api/auth/login', { phone, password });
   localStorage.setItem('accessToken', response.data.data.accessToken);
   return response.data;
 };
@@ -3117,12 +3141,12 @@ const createReview = async (orderItemId, rating, title, comment, imageFile) => {
 
 ```javascript
 // Đăng nhập
-const login = async (email, password) => {
+const login = async (phone, password) => {
   const response = await fetch('http://localhost:8080/api/auth/login', {
     method: 'POST',
     credentials: 'include', // Quan trọng: gửi cookie cross-origin
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password })
+    body: JSON.stringify({ phone, password })
   });
   const data = await response.json();
   localStorage.setItem('accessToken', data.data.accessToken);

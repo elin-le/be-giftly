@@ -6,11 +6,13 @@ import elin.le.giftly.exception.model.BadRequestException;
 import elin.le.giftly.exception.model.ResourceNotFoundException;
 import elin.le.giftly.order.entity.Order;
 import elin.le.giftly.order.entity.OrderItem;
+import elin.le.giftly.order.event.OrderConfirmedEvent;
 import elin.le.giftly.order.repository.OrderItemRepository;
 import elin.le.giftly.order.repository.OrderRepository;
 import elin.le.giftly.user.entity.User;
 import elin.le.giftly.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -29,6 +31,7 @@ public class AdminOrderService {
     private final OrderRepository orderRepository;
     private final OrderItemRepository orderItemRepository;
     private final UserRepository userRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Transactional(readOnly = true)
     public Page<AdminOrderResponse> getAllOrders(OrderStatus status, UUID userId, Pageable pageable) {
@@ -69,6 +72,9 @@ public class AdminOrderService {
 
         order.setStatus(newStatus);
         order = orderRepository.save(order);
+        if (newStatus == OrderStatus.CONFIRMED) {
+            eventPublisher.publishEvent(new OrderConfirmedEvent(order.getId()));
+        }
         return toAdminResponse(order);
     }
 

@@ -16,11 +16,11 @@ public class OrderEmailNotificationListener {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void sendOrderConfirmedEmail(OrderConfirmedEvent event) {
+        log.info("Received order confirmation email event for order {}", event.orderId());
         try {
             orderEmailNotificationService.sendOrderConfirmation(event);
         } catch (RuntimeException exception) {
-            log.warn("Could not prepare confirmation email for order {}: {}",
-                    event.orderId(), exception.getMessage());
+            log.error("Could not prepare confirmation email for order {}", event.orderId(), exception);
         }
     }
 }

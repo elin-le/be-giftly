@@ -1,5 +1,6 @@
 package elin.le.giftly.auth.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import elin.le.giftly.auth.dto.AuthResponse;
 import elin.le.giftly.auth.dto.LoginRequest;
 import elin.le.giftly.auth.dto.RegisterRequest;
@@ -120,6 +121,27 @@ class AuthenticationServiceTest {
         verify(authenticationManager).authenticate(any());
         verify(userDetailsService).loadUserByUsername(eq("0901234567"));
         assertEquals("0901234567", ((AuthResponse) result.get("authResponse")).getPhone());
+    }
+
+    @Test
+    void logsInWhenPhoneIsSentUsingPhoneRequestProperty() throws Exception {
+        LoginRequest request = new ObjectMapper()
+                .readValue("{\"phone\":\"090 123 4567\",\"password\":\"SecurePass123!\"}", LoginRequest.class);
+        assertTrue(Validation.buildDefaultValidatorFactory().getValidator().validate(request).isEmpty());
+        UserDetails userDetails = org.springframework.security.core.userdetails.User
+                .withUsername("0901234567").password("encoded-password").authorities("ROLE_USER").build();
+        User user = User.builder().phone("0901234567").username("minhanh").fullName("Nguyễn Minh Anh").build();
+        when(userDetailsService.loadUserByUsername("0901234567")).thenReturn(userDetails);
+        when(jwtUtil.generateAccessToken(userDetails)).thenReturn("access-token");
+        when(jwtUtil.generateRefreshToken(userDetails)).thenReturn("refresh-token");
+        when(userRepository.findByPhone("0901234567")).thenReturn(Optional.of(user));
+
+        Map<String, Object> result = authenticationService.login(request);
+
+        verify(authenticationManager).authenticate(any());
+        AuthResponse response = (AuthResponse) result.get("authResponse");
+        assertNull(response.getEmail());
+        assertEquals("0901234567", response.getPhone());
     }
 
     @Test

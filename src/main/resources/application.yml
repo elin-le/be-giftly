@@ -63,7 +63,7 @@ cloudinary:
 giftly:
   order-email:
     from: ${GIFTLY_ORDER_EMAIL_FROM:no-reply@giftly.local}
-    admin-recipient: ${GIFTLY_ORDER_EMAIL_ADMIN_RECIPIENT:}
+    admin-recipient: ${GIFTLY_ORDER_EMAIL_ADMIN_RECIPIENT:${admin.default.email:}}
 
 # Admin Initialization Configuration
 admin:

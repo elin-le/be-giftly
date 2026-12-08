@@ -2,6 +2,7 @@ package elin.le.giftly.order.controller;
 
 import elin.le.giftly.common.dto.ApiResponse;
 import elin.le.giftly.order.dto.CreateOrderRequest;
+import elin.le.giftly.order.dto.CreateSingleProductOrderRequest;
 import elin.le.giftly.order.dto.OrderResponse;
 import elin.le.giftly.order.dto.PaginatedOrdersResponse;
 import elin.le.giftly.order.service.OrderService;
@@ -31,6 +32,15 @@ public class OrderController {
             @Parameter(description = "Order creation data with shipping info", required = true)
             @Valid @RequestBody CreateOrderRequest request) {
         OrderResponse order = orderService.createOrder(request);
+        return ResponseEntity.ok(ApiResponse.success("Order created successfully", order));
+    }
+
+    @PostMapping("/single-product")
+    @Operation(summary = "Create order for a single product", description = "Create an order for one product variant without using or modifying the shopping cart")
+    public ResponseEntity<ApiResponse<OrderResponse>> createSingleProductOrder(
+            @Parameter(description = "Product, quantity, and shipping address for the order", required = true)
+            @Valid @RequestBody CreateSingleProductOrderRequest request) {
+        OrderResponse order = orderService.createSingleProductOrder(request);
         return ResponseEntity.ok(ApiResponse.success("Order created successfully", order));
     }
 

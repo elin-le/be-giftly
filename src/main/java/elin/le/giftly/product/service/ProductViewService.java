@@ -1,7 +1,6 @@
 package elin.le.giftly.product.service;
 
 import elin.le.giftly.exception.model.ResourceNotFoundException;
-import elin.le.giftly.product.entity.ProductViewEvent;
 import elin.le.giftly.product.repository.ProductRepository;
 import elin.le.giftly.product.repository.ProductViewEventRepository;
 import lombok.RequiredArgsConstructor;
@@ -20,16 +19,8 @@ public class ProductViewService {
 
     @Transactional
     public void recordView(UUID productId, UUID visitorId) {
-        var product = productRepository.findById(productId)
+        productRepository.findById(productId)
                 .orElseThrow(() -> new ResourceNotFoundException("Product", "id", productId));
-        LocalDate today = LocalDate.now();
-        if (productViewEventRepository.existsByProductIdAndVisitorIdAndViewedOn(productId, visitorId, today)) {
-            return;
-        }
-        productViewEventRepository.save(ProductViewEvent.builder()
-                .product(product)
-                .visitorId(visitorId)
-                .viewedOn(today)
-                .build());
+        productViewEventRepository.insertIfAbsent(productId, visitorId, LocalDate.now());
     }
 }

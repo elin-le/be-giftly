@@ -2,6 +2,7 @@ package elin.le.giftly.product.repository;
 
 import elin.le.giftly.product.entity.ProductViewEvent;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -11,7 +12,15 @@ import java.util.UUID;
 
 public interface ProductViewEventRepository extends JpaRepository<ProductViewEvent, UUID> {
 
-    boolean existsByProductIdAndVisitorIdAndViewedOn(UUID productId, UUID visitorId, LocalDate viewedOn);
+    @Modifying
+    @Query(value = """
+            INSERT INTO product_view_event (product_id, visitor_id, viewed_on)
+            VALUES (:productId, :visitorId, :viewedOn)
+            ON CONFLICT (product_id, visitor_id, viewed_on) DO NOTHING
+            """, nativeQuery = true)
+    int insertIfAbsent(@Param("productId") UUID productId,
+                       @Param("visitorId") UUID visitorId,
+                       @Param("viewedOn") LocalDate viewedOn);
 
     @Query("""
             SELECT COUNT(DISTINCT event.visitorId) FROM ProductViewEvent event

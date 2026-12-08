@@ -5,6 +5,7 @@ import elin.le.giftly.common.enums.OrderStatus;
 import elin.le.giftly.exception.model.BadRequestException;
 import elin.le.giftly.exception.model.ResourceNotFoundException;
 import elin.le.giftly.order.entity.Order;
+import elin.le.giftly.order.event.OrderConfirmedEvent;
 import elin.le.giftly.order.repository.OrderItemRepository;
 import elin.le.giftly.order.repository.OrderRepository;
 import elin.le.giftly.user.entity.Address;
@@ -22,6 +23,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -43,6 +45,8 @@ class AdminOrderServiceTest {
     private OrderItemRepository orderItemRepository;
     @Mock
     private UserRepository userRepository;
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
 
     @InjectMocks
     private AdminOrderService adminOrderService;
@@ -205,6 +209,22 @@ class AdminOrderServiceTest {
 
             assertEquals(OrderStatus.CONFIRMED, response.status());
             verify(orderRepository).save(testOrder);
+            verify(eventPublisher).publishEvent(new OrderConfirmedEvent(testOrder.getId()));
+        }
+
+        @Test
+        @DisplayName("Should not publish confirmation event for other status transitions")
+        void shouldNotPublishConfirmationEventForOtherTransitions() {
+            testOrder.setStatus(OrderStatus.CONFIRMED);
+            when(orderRepository.findById(testOrder.getId())).thenReturn(Optional.of(testOrder));
+            when(orderRepository.save(any(Order.class))).thenAnswer(i -> i.getArgument(0));
+            when(orderItemRepository.findByOrderId(any())).thenReturn(List.of());
+            when(userRepository.findById(any())).thenReturn(Optional.of(
+                    User.builder().id(testUserId).email("test@example.com").fullName("Test").build()));
+
+            adminOrderService.updateOrderStatus(testOrder.getId(), OrderStatus.PROCESSING);
+
+            verifyNoInteractions(eventPublisher);
         }
 
         @Test
