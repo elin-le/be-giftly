@@ -11,15 +11,19 @@ import elin.le.giftly.product.entity.Product;
 import elin.le.giftly.product.entity.ProductVariant;
 import elin.le.giftly.product.repository.ProductRepository;
 import elin.le.giftly.product.repository.ProductVariantRepository;
+import elin.le.giftly.review.dto.ProductReviewSummary;
 import elin.le.giftly.review.repository.ReviewRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.util.Map;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -66,13 +70,23 @@ public class ProductService {
 
         boolean hasMore = products.size() > limit - 1;
         List<Product> pagedProducts = hasMore ? products.subList(0, limit - 1) : products;
+        List<UUID> productIds = pagedProducts.stream().map(Product::getId).toList();
+        Map<UUID, List<ProductVariant>> variantsByProductId = pagedProducts.isEmpty()
+                ? Map.of()
+                : productVariantRepository.findByProductIdIn(productIds).stream()
+                        .collect(Collectors.groupingBy(variant -> variant.getProduct().getId()));
+        Map<UUID, ProductReviewSummary> reviewSummaries = pagedProducts.isEmpty()
+                ? Map.of()
+                : reviewRepository.summarizeByProductIds(productIds).stream()
+                        .collect(Collectors.toMap(ProductReviewSummary::productId, Function.identity()));
 
         List<ProductResponse> productResponses = pagedProducts.stream()
                 .map(product -> {
-                    List<ProductVariant> variants = productVariantRepository.findByProductId(product.getId());
+                    List<ProductVariant> variants = variantsByProductId.getOrDefault(product.getId(), List.of());
                     ProductResponse base = productMapper.toResponseWithDetails(product, variants);
-                    double avgRating = reviewRepository.findAverageRatingByProductId(product.getId());
-                    long reviewCount = reviewRepository.countByProductId(product.getId());
+                    ProductReviewSummary reviewSummary = reviewSummaries.get(product.getId());
+                    double avgRating = reviewSummary != null ? reviewSummary.averageRating() : 0.0;
+                    long reviewCount = reviewSummary != null ? reviewSummary.reviewCount() : 0L;
                     return new ProductResponse(
                             base.id(), base.name(), base.description(),
                             base.productType(), base.customComponentType(), base.status(), base.isCustomBoxEligible(),

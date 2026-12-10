@@ -35,7 +35,7 @@ public class AdminPaymentService {
                     .filter(p -> p.getPaymentStatus() == status)
                     .toList();
             // Simple pagination for filtered results
-            int start = (int) pageable.getOffset();
+            int start = (int) Math.min(pageable.getOffset(), payments.size());
             int end = Math.min(start + pageable.getPageSize(), payments.size());
             List<AdminPaymentResponse> pageContent = payments.subList(start, end).stream()
                     .map(this::toAdminResponse)
@@ -45,7 +45,7 @@ public class AdminPaymentService {
         }
         if (orderId != null) {
             List<Payment> payments = paymentRepository.findByOrderId(orderId);
-            int start = (int) pageable.getOffset();
+            int start = (int) Math.min(pageable.getOffset(), payments.size());
             int end = Math.min(start + pageable.getPageSize(), payments.size());
             List<AdminPaymentResponse> pageContent = payments.subList(start, end).stream()
                     .map(this::toAdminResponse)
@@ -55,7 +55,7 @@ public class AdminPaymentService {
         }
         if (status != null) {
             List<Payment> payments = paymentRepository.findByPaymentStatus(status);
-            int start = (int) pageable.getOffset();
+            int start = (int) Math.min(pageable.getOffset(), payments.size());
             int end = Math.min(start + pageable.getPageSize(), payments.size());
             List<AdminPaymentResponse> pageContent = payments.subList(start, end).stream()
                     .map(this::toAdminResponse)

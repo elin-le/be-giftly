@@ -391,6 +391,19 @@ public class AdminProductService {
                         variant.setStatus(variantReq.status());
                     }
 
+                    if (variantReq.optionValueIds() != null) {
+                        variant.getOptionValues().clear();
+                        List<ProductOptionValue> optionValues = productOptionValueRepository.findAllById(
+                                variantReq.optionValueIds());
+                        for (ProductOptionValue optionValue : optionValues) {
+                            ProductVariantOptionValue optionValueLink = ProductVariantOptionValue.builder()
+                                    .variant(variant)
+                                    .optionValue(optionValue)
+                                    .build();
+                            variant.getOptionValues().add(optionValueLink);
+                        }
+                    }
+
                     // Update images if provided
                     if (variantReq.images() != null) {
                         // Delete old variant images that are no longer in the request

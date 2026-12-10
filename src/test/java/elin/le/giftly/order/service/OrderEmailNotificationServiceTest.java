@@ -68,7 +68,7 @@ class OrderEmailNotificationServiceTest {
         assertEquals("customer@example.test", sent.get(0).getTo()[0]);
         assertEquals("leyendanwork@gmail.com", sent.get(1).getTo()[0]);
         assertTrue(sent.get(0).getSubject().contains("Đơn hàng ORD-123 đã được xác nhận"));
-        assertTrue(sent.get(0).getText().contains("Đơn hàng thông thường"));
+        assertTrue(sent.get(0).getText().contains("Đơn hàng của bạn đã được admin xác nhận"));
         assertTrue(sent.get(0).getText().contains("Đã xác nhận"));
         assertTrue(sent.get(0).getText().contains("Hoa hồng tươi"));
         assertTrue(sent.get(0).getText().contains("170000 VND"));

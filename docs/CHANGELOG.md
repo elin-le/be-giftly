@@ -2,8 +2,9 @@
 
 ## 2026-12-07 — Gửi email khi admin xác nhận đơn hàng
 
-- Khi admin chuyển đơn từ `PENDING_CONFIRMATION` sang `CONFIRMED`, backend phát `OrderConfirmedEvent`; listener gửi email sau khi transaction cập nhật đơn commit thành công. Các chuyển trạng thái khác không gửi email xác nhận.
-- Để gửi được email thật, cần cấu hình SMTP (`SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD` và `SPRING_MAIL_SMTP_AUTH`) cùng địa chỉ gửi hợp lệ `GIFTLY_ORDER_EMAIL_FROM`. Người mua cần có email trong hồ sơ; nếu không, cấu hình `GIFTLY_ORDER_EMAIL_ADMIN_RECIPIENT` để nhận bản sao. Thiếu SMTP xác thực hoặc không có email người nhận sẽ được ghi cảnh báo và bỏ qua gửi.
+- Khi admin chuyển đơn sang `CONFIRMED` qua luồng cập nhật trạng thái hợp lệ, backend phát `OrderConfirmedEvent`; listener gửi email sau khi transaction cập nhật đơn commit thành công. Các trạng thái khác không gửi email xác nhận.
+- Email khách và admin có chủ đề/nội dung riêng; bản khách chỉ gửi khi tài khoản có email. Bản admin dùng `GIFTLY_ORDER_EMAIL_ADMIN_RECIPIENT`, mặc định fallback sang `ADMIN_DEFAULT_EMAIL`.
+- Để gửi email thật, cần cấu hình SMTP (`SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD`, `SPRING_MAIL_SMTP_AUTH` và `SPRING_MAIL_SMTP_STARTTLS_ENABLE`) cùng địa chỉ gửi hợp lệ `GIFTLY_ORDER_EMAIL_FROM`. Khi SMTP auth bật mà thiếu username/password, hoặc không có recipient hợp lệ, email bị bỏ qua và được ghi log.
 - Email chỉ được gửi cho các đơn được xác nhận sau khi cập nhật này chạy; đơn đã ở trạng thái `CONFIRMED` không tự gửi lại.
 
 ## 2026-12-07 — Nhận trường phone khi đăng nhập

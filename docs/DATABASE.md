@@ -1,6 +1,8 @@
 # Database Schema — Giftly
 
-> Generated from JPA entities — source of truth is the Java entity code under `src/main/java/elin/le/giftly/**/entity/`.
+> **Historical, incomplete overview.** This document predates the current variant/bundle schema and migrations V27–V28; do not use its table list or constraints to provision or modify a database. See [DB.md](DB.md) for the current schema overview and `src/main/resources/db/migration/` for the authoritative schema history.
+
+This file is retained for older references. New schema documentation belongs in `DB.md` and must be checked against Flyway migrations.
 
 ---
 

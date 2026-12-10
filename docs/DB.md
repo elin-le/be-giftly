@@ -2,10 +2,9 @@
 
 ## Tổng quan
 
-Database sử dụng **PostgreSQL 15+** với **31 bảng** chính sau migration V26, chia thành các module:
+Database sử dụng **PostgreSQL 15+** với **31 bảng** chính qua migration `V28`, chia thành các module. Migrations tại `src/main/resources/db/migration/` là nguồn sự thật; bảng này là sơ đồ tham khảo.
 
-> **Primary keys:** UUID · **Naming:** `snake_case`
-> **Companion file:** `Giftly_Database.sql` (tạo schema mới, không chạy trên database đang có dữ liệu)
+> **Primary keys:** UUID · **Naming:** `snake_case` · **Schema hiện tại:** `V28`
 
 | Module | Bảng |
 |--------|------|
@@ -22,7 +21,7 @@ Database sử dụng **PostgreSQL 15+** với **31 bảng** chính sau migration
 | Analytics | `product_view_event` |
 | Review | `review`, `review_image` |
 
-**Tổng cộng 31 bảng** sau V26; V26 thêm ba bảng danh mục hành chính, còn các thay đổi của V25 dùng thêm cột/snapshot và `product_view_event`.
+**Tổng cộng 31 bảng**; V26 thêm ba bảng danh mục hành chính, V27 bổ sung trạng thái đã mua cho hộp custom, V28 thêm username, đặt phone là duy nhất và cho phép email null. V27/V28 không thêm bảng mới.
 
 ---
 
@@ -33,16 +32,18 @@ Database sử dụng **PostgreSQL 15+** với **31 bảng** chính sau migration
 | Cột | Kiểu | Ràng buộc | Mô tả |
 |-----|------|-----------|-------|
 | `id` | UUID | **PK**, DEFAULT gen_random_uuid() | ID người dùng |
-| `email` | VARCHAR(255) | NOT NULL, UNIQUE | Email đăng nhập |
+| `email` | VARCHAR(255) | NULLABLE, UNIQUE khi có giá trị | Email liên hệ hoặc định danh đăng nhập tùy tài khoản; có thể không cung cấp |
+| `username` | VARCHAR(255) | NULLABLE | Username được khởi tạo từ `full_name` cho tài khoản hiện hữu (V28) |
 | `password` | VARCHAR(255) | NOT NULL | Mật khẩu đã hash |
 | `full_name` | VARCHAR(255) | NOT NULL | Họ tên |
-| `phone` | VARCHAR(50) | NULLABLE | Số điện thoại |
+| `phone` | VARCHAR(50) | NULLABLE, UNIQUE | Số điện thoại đăng nhập/liên hệ (V28) |
 | `status` | VARCHAR(20) | NOT NULL, ENUM(UserStatus) | Trạng thái: `ACTIVE`, `INACTIVE`, `SUSPENDED` |
 | `created_at` | TIMESTAMP | NOT NULL, DEFAULT CURRENT_TIMESTAMP | Thời gian tạo |
 | `updated_at` | TIMESTAMP | NULLABLE | Thời gian cập nhật |
 
 **Indexes:**
-- `idx_user_email` ON `user`(email)
+- Unique email index/constraint (nullable; PostgreSQL cho phép nhiều `NULL`)
+- `uk_user_phone` UNIQUE ON `user`(phone)
 
 ---
 
@@ -411,7 +412,7 @@ Một Gift Set có thể cung cấp lựa chọn thiệp miễn phí và thiệp
 
 ### `gift_box_config`
 
-Thuộc về một user, tham chiếu `box_variant_id` (phải là Variant của `READY_MADE_GIFT_BOX`). Lưu trạng thái phê duyệt của admin và ước lượng dung tích.
+Thuộc về một user, tham chiếu `box_variant_id` (phải là Variant của `READY_MADE_GIFT_BOX`). Lưu trạng thái phê duyệt, ước lượng dung tích và thời điểm mua; draft đã mua vẫn được giữ để bảo toàn lịch sử đơn nhưng không còn chỉnh sửa/mua lại.
 
 | Cột | Kiểu | Ràng buộc | Mô tả |
 |-----|------|-----------|-------|
@@ -422,6 +423,7 @@ Thuộc về một user, tham chiếu `box_variant_id` (phải là Variant của
 | `updated_at` | TIMESTAMP | NOT NULL, DEFAULT CURRENT_TIMESTAMP | Thời gian cập nhật |
 | `review_status` | VARCHAR(20) | NOT NULL, ENUM(GiftBoxReviewStatus), DEFAULT 'PENDING' | Trạng thái phê duyệt |
 | `review_note` | TEXT | NULLABLE | Ghi chú phê duyệt của admin |
+| `purchased_at` | TIMESTAMP | NULLABLE | Thời điểm draft được mua; `NULL` nghĩa là còn hoạt động (V27) |
 | `capacity_ratio` | NUMERIC(5,2) | NULLABLE | Tỷ lệ dung tích ước lượng (%) |
 
 **GiftBoxReviewStatus enum:**
@@ -438,6 +440,7 @@ Thuộc về một user, tham chiếu `box_variant_id` (phải là Variant của
 **Indexes:**
 - `idx_gift_box_config_variant` ON `gift_box_config`(box_variant_id)
 - `idx_gift_box_config_review_status` ON `gift_box_config`(review_status)
+- `idx_gift_box_config_active_user` ON `gift_box_config`(user_id) WHERE `purchased_at IS NULL` (V27)
 
 ---
 
@@ -914,7 +917,7 @@ erDiagram
 ### Thực thi trong SQL (Database Constraints)
 
 - UUID primary keys và foreign keys.
-- Unique email, role name, SKU, order number, user-role pair.
+- Unique email khi được cung cấp, phone khi được cung cấp, role name, SKU, order number, user-role pair.
 - Giá/số lượng không âm; số lượng dương; kích thước dương.
 - Ánh xạ variant-option duy nhất.
 - Đúng một nguồn cho CartItem và OrderItem (`chk_cart_item_type`, `chk_order_item_type`).
@@ -941,17 +944,17 @@ erDiagram
 
 ## Cài đặt mới (Fresh Installation)
 
-1. Tạo một database PostgreSQL 15+ trống mới.
-2. Thực thi `Giftly_Database.sql`.
-3. Script seed `ROLE_USER` và `ROLE_ADMIN`.
-4. Cấu hình Spring Boot datasource và đồng bộ JPA table/enum mappings.
-5. Triển khai các service validations ở trên và integration tests.
+1. Tạo database PostgreSQL 15+ trống hoặc chạy `docker compose up -d postgres` từ project root.
+2. Cấu hình datasource theo `src/main/resources/application.yml` hoặc đặt `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`.
+3. Chạy `./gradlew bootRun`; Flyway tự áp dụng các migration từ `V1` đến phiên bản mới nhất và khởi tạo các role cần thiết.
 
-> **Không chạy SQL này trên database đang có dữ liệu.** Schema cũ lưu price/stock trên `product`, dùng product IDs trong cart/order/config và có trạng thái kiểm duyệt review. Thiết kế này chuyển price/stock sang variants, dùng variant references, giới thiệu bundles và bỏ kiểm duyệt. Database có dữ liệu cần kế hoạch migration và backfill riêng.
+Không chạy thủ công một SQL schema snapshot; không có file `Giftly_Database.sql` trong repository. Không chạy lại migration/clean trên database có dữ liệu ngoài quy trình triển khai và backup đã được phê duyệt.
 
 ---
 
-## Danh sách kiểm tra Test (Test Checklist)
+## Kịch bản kiểm tra thủ công tham khảo
+
+Các mục dưới đây là kịch bản gợi ý, không phải kết quả test tự động hay cam kết coverage. Test suite và cách xem JaCoCo report được mô tả trong [Development Guide](DEVELOPMENT.md#testing).
 
 - [ ] Teddy Bear variants Pink/Blue × S/M có SKU, price, stock và dimensions riêng biệt.
 - [ ] Gift Set chứa hộp/sản phẩm cố định và cung cấp thiệp miễn phí và thiệp cao cấp tính phí.

@@ -20,6 +20,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -48,23 +49,29 @@ public class PaymentService {
 
         // Check if payment already exists for this order
         List<Payment> existingPayments = paymentRepository.findByOrderId(order.getId());
-        for (Payment payment : existingPayments) {
-            if (payment.getPaymentStatus() == PaymentStatus.PAID) {
-                throw new BadRequestException("Order has already been paid");
-            }
+        BigDecimal requiredAdvanceAmount = order.getRequiredAdvanceAmount();
+        boolean requiresAdvance = requiredAdvanceAmount != null && requiredAdvanceAmount.compareTo(BigDecimal.ZERO) > 0;
+        boolean hasPaidFinalPayment = existingPayments.stream()
+                .anyMatch(payment -> payment.getPaymentStatus() == PaymentStatus.PAID
+                        && (!requiresAdvance || payment.getPaymentStage() != PaymentStage.ADVANCE_PAYMENT));
+        if (hasPaidFinalPayment) {
+            throw new BadRequestException("Order has already been paid");
         }
 
         // Determine payment stage
         PaymentStage paymentStage = PaymentStage.FULL_PAYMENT;
-        if (order.getRequiredAdvanceAmount() != null && order.getRequiredAdvanceAmount().compareTo(java.math.BigDecimal.ZERO) > 0) {
-            boolean hasAdvance = existingPayments.stream()
-                    .anyMatch(p -> p.getPaymentStage() == PaymentStage.ADVANCE_PAYMENT);
-            if (!hasAdvance) {
-                paymentStage = PaymentStage.ADVANCE_PAYMENT;
-            } else {
-                paymentStage = PaymentStage.REMAINING_PAYMENT;
-            }
+        if (requiresAdvance) {
+            boolean hasPaidAdvance = existingPayments.stream()
+                    .anyMatch(payment -> payment.getPaymentStage() == PaymentStage.ADVANCE_PAYMENT
+                            && payment.getPaymentStatus() == PaymentStatus.PAID);
+            paymentStage = hasPaidAdvance ? PaymentStage.REMAINING_PAYMENT : PaymentStage.ADVANCE_PAYMENT;
         }
+
+        BigDecimal amount = switch (paymentStage) {
+            case FULL_PAYMENT -> order.getTotalAmount();
+            case ADVANCE_PAYMENT -> requiredAdvanceAmount;
+            case REMAINING_PAYMENT -> order.getTotalAmount().subtract(requiredAdvanceAmount);
+        };
 
         // Create payment record
         Payment payment = Payment.builder()
@@ -72,7 +79,7 @@ public class PaymentService {
                 .paymentMethod(request.paymentMethod())
                 .paymentStatus(PaymentStatus.PENDING)
                 .paymentStage(paymentStage)
-                .amount(order.getTotalAmount())
+                .amount(amount)
                 .build();
 
         payment = paymentRepository.save(payment);
