@@ -1,6 +1,7 @@
 package elin.le.giftly.admin.service;
 
 import elin.le.giftly.admin.dto.AdminGiftBoxRequestResponse;
+import elin.le.giftly.admin.dto.AdminGiftBoxRequestReviewResponse;
 import elin.le.giftly.admin.dto.CreateAdminGiftBoxRequest;
 import elin.le.giftly.admin.dto.ReviewGiftBoxRequest;
 import elin.le.giftly.common.enums.GiftBoxReviewStatus;
@@ -11,7 +12,9 @@ import elin.le.giftly.giftbox.dto.UpdateGiftBoxRequest;
 import elin.le.giftly.giftbox.entity.GiftBoxConfig;
 import elin.le.giftly.giftbox.repository.GiftBoxConfigRepository;
 import elin.le.giftly.giftbox.service.GiftBoxService;
+import elin.le.giftly.order.dto.OrderResponse;
 import elin.le.giftly.order.repository.OrderItemRepository;
+import elin.le.giftly.order.service.OrderService;
 import elin.le.giftly.user.entity.User;
 import elin.le.giftly.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -30,6 +33,7 @@ public class AdminGiftBoxRequestService {
     private final UserRepository userRepository;
     private final OrderItemRepository orderItemRepository;
     private final GiftBoxService giftBoxService;
+    private final OrderService orderService;
 
     @Transactional
     public AdminGiftBoxRequestResponse createRequest(CreateAdminGiftBoxRequest request) {
@@ -63,12 +67,22 @@ public class AdminGiftBoxRequestService {
     }
 
     @Transactional
-    public AdminGiftBoxRequestResponse reviewRequest(UUID requestId, ReviewGiftBoxRequest request) {
+    public AdminGiftBoxRequestReviewResponse reviewRequest(UUID requestId, ReviewGiftBoxRequest request) {
         GiftBoxConfig config = giftBoxConfigRepository.findById(requestId)
                 .orElseThrow(() -> new ResourceNotFoundException("GiftBoxRequest", "id", requestId));
+        if (config.getPurchasedAt() != null && request.status() != GiftBoxReviewStatus.APPROVED) {
+            throw new BadRequestException("A purchased gift box request cannot be reviewed");
+        }
+        OrderResponse order = null;
+        if (request.status() == GiftBoxReviewStatus.APPROVED) {
+            order = config.getPurchasedAt() == null
+                    ? orderService.createGiftBoxOrderForAdmin(config.getId(), config.getUserId())
+                    : orderService.getGiftBoxOrderResponse(config.getId());
+        }
         config.setReviewStatus(request.status());
         config.setReviewNote(request.note());
-        return toResponse(giftBoxConfigRepository.save(config));
+        return new AdminGiftBoxRequestReviewResponse(
+                toResponse(giftBoxConfigRepository.save(config)), order);
     }
 
     @Transactional

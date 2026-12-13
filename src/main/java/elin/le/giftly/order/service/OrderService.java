@@ -207,10 +207,36 @@ public class OrderService {
         String email = SecurityContextHolder.getContext().getAuthentication().getName();
         UUID userId = getCurrentUserId(email);
         Address address = getUserAddress(request.addressId(), userId);
-        GiftBoxPurchaseValidator.ValidatedGiftBox giftBox = giftBoxPurchaseValidator.validate(
-                giftBoxConfigId, userId, request.quantity());
+        return createGiftBoxOrder(giftBoxConfigId, userId, address, request.quantity(), request.visitorId());
+    }
 
-        BigDecimal subtotal = giftBox.unitPrice().multiply(BigDecimal.valueOf(request.quantity()));
+    @Transactional
+    public OrderResponse createGiftBoxOrderForAdmin(UUID giftBoxConfigId, UUID customerId) {
+        Address address = addressRepository.findByUserIdAndIsDefault(customerId, true);
+        if (address == null) {
+            throw new BadRequestException("Customer must have a default shipping address before approval");
+        }
+        return createGiftBoxOrder(giftBoxConfigId, customerId, address, 1, null);
+    }
+
+    @Transactional(readOnly = true)
+    public OrderResponse getGiftBoxOrderResponse(UUID giftBoxConfigId) {
+        OrderItem orderItem = orderItemRepository.findFirstByGiftBoxConfigId(giftBoxConfigId)
+                .orElseThrow(() -> new ResourceNotFoundException("OrderItem", "giftBoxConfigId", giftBoxConfigId));
+        return toOrderResponse(orderItem.getOrder());
+    }
+
+    private OrderResponse createGiftBoxOrder(
+            UUID giftBoxConfigId,
+            UUID userId,
+            Address address,
+            int quantity,
+            UUID visitorId
+    ) {
+        GiftBoxPurchaseValidator.ValidatedGiftBox giftBox = giftBoxPurchaseValidator.validate(
+                giftBoxConfigId, userId, quantity);
+
+        BigDecimal subtotal = giftBox.unitPrice().multiply(BigDecimal.valueOf(quantity));
         BigDecimal maxAdvancePercent = BigDecimal.ZERO;
         boolean itemHasNoReturn = false;
         List<OrderItemComponent> components = new ArrayList<>();
@@ -258,7 +284,7 @@ public class OrderService {
                 .giftBoxConfigId(giftBox.config().getId())
                 .itemNameSnapshot("Custom gift box - " + boxName)
                 .unitPrice(giftBox.unitPrice())
-                .quantity(request.quantity())
+                .quantity(quantity)
                 .subtotal(subtotal)
                 .returnPolicySnapshot(itemHasNoReturn ? ReturnPolicy.NO_RETURN : ReturnPolicy.RETURNABLE)
                 .advancePaymentPercentSnapshot(maxAdvancePercent)
@@ -276,7 +302,7 @@ public class OrderService {
                 maxAdvancePercent,
                 List.of(orderItem),
                 giftBox.stockRequirements(),
-                request.visitorId());
+                visitorId);
         giftBox.config().setPurchasedAt(LocalDateTime.now());
 
         return toOrderResponse(order);

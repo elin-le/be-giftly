@@ -1,6 +1,7 @@
 package elin.le.giftly.admin.controller;
 
 import elin.le.giftly.admin.dto.AdminGiftBoxRequestResponse;
+import elin.le.giftly.admin.dto.AdminGiftBoxRequestReviewResponse;
 import elin.le.giftly.admin.dto.CreateAdminGiftBoxRequest;
 import elin.le.giftly.admin.dto.ReviewGiftBoxRequest;
 import elin.le.giftly.admin.service.AdminGiftBoxRequestService;
@@ -70,7 +71,7 @@ public class AdminGiftBoxRequestController {
 
     @PatchMapping("/{requestId}/review")
     @Operation(summary = "Set review status and note for a gift box request")
-    public ResponseEntity<ApiResponse<AdminGiftBoxRequestResponse>> reviewRequest(
+    public ResponseEntity<ApiResponse<AdminGiftBoxRequestReviewResponse>> reviewRequest(
             @PathVariable UUID requestId,
             @Valid @RequestBody ReviewGiftBoxRequest request) {
         return ResponseEntity.ok(ApiResponse.success(

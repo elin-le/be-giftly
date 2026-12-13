@@ -9,11 +9,13 @@ import org.springframework.stereotype.Repository;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 @Repository
 public interface OrderItemRepository extends JpaRepository<OrderItem, UUID> {
     List<OrderItem> findByOrderId(UUID orderId);
+    Optional<OrderItem> findFirstByGiftBoxConfigId(UUID giftBoxConfigId);
     boolean existsByGiftBoxConfigId(UUID giftBoxConfigId);
 
     @Query("""

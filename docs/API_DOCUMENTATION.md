@@ -2520,7 +2520,7 @@ Admin CRUD yêu cầu hộp custom trên cấu hình do khách tạo; mọi endp
 - `GET /api/admin/gift-box-requests?status=PENDING&page=0&size=20`: phân trang, mặc định mới nhất trước; `status` là tùy chọn.
 - `GET /api/admin/gift-box-requests/{requestId}`: lấy request cùng customer ID/email, trạng thái duyệt và cấu hình hộp.
 - `PUT /api/admin/gift-box-requests/{requestId}`: thay toàn bộ `boxVariantId`, `components`, `items`; dùng chung validator sức chứa, tồn kho và loại sản phẩm. Sau khi thay cấu hình, status trở về `PENDING` và xóa ghi chú duyệt.
-- `PATCH /api/admin/gift-box-requests/{requestId}/review`: cập nhật trạng thái và ghi chú.
+- `PATCH /api/admin/gift-box-requests/{requestId}/review`: cập nhật trạng thái và ghi chú. Response có `data.request` và `data.order`; order là `null` nếu chưa duyệt `APPROVED`. Khi trạng thái là `APPROVED`, backend tự tạo một order cho khách với số lượng 1 và địa chỉ giao hàng mặc định; `data.order` trả đầy đủ thông tin order để client lấy ID/số đơn/trạng thái. Khách cần có địa chỉ mặc định hợp lệ và cấu hình phải vượt qua kiểm tra tồn kho/điều kiện mua. Nếu không tạo được order, toàn bộ thao tác duyệt bị rollback. Request đã được mua không thể chuyển về trạng thái review khác và duyệt lại trả order hiện có, không tạo order lặp.
 
 ```json
 {
@@ -2531,7 +2531,82 @@ Admin CRUD yêu cầu hộp custom trên cấu hình do khách tạo; mọi endp
 
 - `DELETE /api/admin/gift-box-requests/{requestId}`: xóa request chưa được dùng trong đơn hàng; nếu đã được tham chiếu bởi order item, backend từ chối để bảo toàn lịch sử.
 
-Response chi tiết có dạng `ApiResponse<AdminGiftBoxRequestResponse>`; danh sách là `ApiResponse<PageResponse<AdminGiftBoxRequestResponse>>`. Khách tự tạo cấu hình qua `POST /api/gift-boxes`.
+Response chi tiết của create/get/update có dạng `ApiResponse<AdminGiftBoxRequestResponse>`; danh sách là `ApiResponse<PageResponse<AdminGiftBoxRequestResponse>>`. Riêng review trả `ApiResponse<AdminGiftBoxRequestReviewResponse>`:
+
+```json
+{
+  "success": true,
+  "message": "Gift box request review updated successfully",
+  "data": {
+    "request": {
+      "id": "gift-box-request-uuid",
+      "customerId": "customer-uuid",
+      "customerEmail": "customer@example.com",
+      "reviewStatus": "APPROVED",
+      "reviewNote": "Looks good",
+      "createdAt": "2026-12-10T11:59:00",
+      "updatedAt": "2026-12-10T12:00:00",
+      "configuration": {
+        "id": "gift-box-request-uuid",
+        "boxProduct": {
+          "variantId": "box-variant-uuid",
+          "name": "Gift box",
+          "sku": "BOX-001",
+          "price": 50000,
+          "images": []
+        },
+        "components": [],
+        "items": [],
+        "totalPrice": 100000,
+        "capacityEstimate": {
+          "occupiedVolumeCm3": 1000,
+          "capacityVolumeCm3": 2000,
+          "fillPercentage": 50,
+          "complete": true
+        }
+      }
+    },
+    "order": {
+      "id": "order-uuid",
+      "orderNumber": "ORD-20261210-001",
+      "subtotal": 100000,
+      "shippingFee": 5000,
+      "totalAmount": 105000,
+      "requiredAdvanceAmount": 0,
+      "status": "PENDING_CONFIRMATION",
+      "orderedAt": "2026-12-10T12:00:00",
+      "address": {
+        "id": "address-uuid",
+        "recipientName": "Customer Name",
+        "phone": "0900000000",
+        "addressLine": "12 Example Street",
+        "ward": "Example Ward",
+        "district": "Example District",
+        "city": "Example City",
+        "provinceCode": "79",
+        "provinceName": "Example Province",
+        "communeCode": "00001",
+        "communeName": "Example Commune"
+      },
+      "items": [
+        {
+          "id": "order-item-uuid",
+          "productVariantId": null,
+          "giftBoxConfigId": "gift-box-request-uuid",
+          "itemName": "Custom gift box - Gift box",
+          "unitPrice": 100000,
+          "quantity": 1,
+          "subtotal": 100000,
+          "components": []
+        }
+      ]
+    }
+  },
+  "timestamp": "2026-12-10T12:00:01"
+}
+```
+
+Khách tự tạo cấu hình qua `POST /api/gift-boxes`.
 
 ---
 

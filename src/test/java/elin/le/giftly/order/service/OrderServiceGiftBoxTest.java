@@ -11,6 +11,7 @@ import elin.le.giftly.giftbox.entity.GiftBoxConfig;
 import elin.le.giftly.giftbox.entity.GiftBoxConfigItem;
 import elin.le.giftly.giftbox.service.GiftBoxPurchaseValidator;
 import elin.le.giftly.giftbox.dto.PurchaseGiftBoxRequest;
+import elin.le.giftly.exception.model.BadRequestException;
 import elin.le.giftly.order.dto.OrderResponse;
 import elin.le.giftly.order.entity.Order;
 import elin.le.giftly.order.repository.OrderItemRepository;
@@ -44,6 +45,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -144,6 +146,16 @@ class OrderServiceGiftBoxTest {
 
         assertEquals(OrderStatus.CANCELLED, cancelledOrder.status());
         variants.values().forEach(variant -> assertEquals(10, variant.getStockQuantity()));
+    }
+
+    @Test
+    void adminGiftBoxOrderRequiresCustomerDefaultAddress() {
+        UUID customerId = UUID.randomUUID();
+        UUID configId = UUID.randomUUID();
+        when(addressRepository.findByUserIdAndIsDefault(customerId, true)).thenReturn(null);
+
+        assertThrows(BadRequestException.class,
+                () -> orderService.createGiftBoxOrderForAdmin(configId, customerId));
     }
 
     private void addComponent(
